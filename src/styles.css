@@ -276,3 +276,5 @@ img { display: block; }
 .end-screen { position: fixed; inset: 0; z-index: 45; background: rgba(0,0,0,.7); display: grid; place-items: center; padding: 24px; animation: fade .2s; }
 .end-card { width: 100%; max-width: 360px; background: var(--bg2); border: 1px solid var(--line); border-radius: 20px; padding: 22px; text-align: center; }
 .end-card h2 { margin: 0 0 6px; }
+
+.bubble-busy { position: absolute; z-index: 16; top: calc(10px + var(--safe-t)); right: calc(10px + var(--safe-r)); width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255,255,255,.2); border-top-color: var(--accent); animation: spin .8s linear infinite; pointer-events: none; }

@@ -27,7 +27,7 @@ export function ReaderSettingsBody({ settings: s, set, direction, onDirection })
       <Seg value={s.mode} onChange={(v) => set({ mode: v })} options={[['paged', 'Página a página'], ['scroll', 'Rolagem vertical']]} />
       {s.mode === 'paged' && (
         <>
-          <Toggle label="Tocar nas laterais vira a página" hint="Toque no meio mostra/esconde os menus" checked={s.tapTurn} onChange={(v) => set({ tapTurn: v })} />
+          <Toggle label="Tocar nas laterais vira a página" hint="Toque no meio (ou segure o dedo) mostra os menus" checked={s.tapTurn} onChange={(v) => set({ tapTurn: v })} />
           <Toggle label="Arrastar a folha" hint="Deslize para o lado para virar" checked={s.swipeTurn} onChange={(v) => set({ swipeTurn: v })} />
           <Toggle label="Toque duplo para dar zoom" hint="Também dá para usar pinça com dois dedos" checked={s.doubleTapZoom} onChange={(v) => set({ doubleTapZoom: v })} />
           <Toggle label="Inverter as laterais" checked={s.invertTap} onChange={(v) => set({ invertTap: v })} />
@@ -45,7 +45,7 @@ export function ReaderSettingsBody({ settings: s, set, direction, onDirection })
       <Toggle label="Manter a tela ligada" checked={s.keepAwake} onChange={(v) => set({ keepAwake: v })} />
 
       <h4>Balão a balão</h4>
-      <Toggle label="Ler balão a balão" hint="Cada toque amplia o próximo balão, na ordem. Toque na lateral de trás para voltar." checked={s.bubbleMode} onChange={(v) => set({ bubbleMode: v })} />
+      <Toggle label="Ler balão a balão" hint="Cada toque amplia o próximo balão. Lateral de trás volta. Para abrir os menus, toque no topo da tela ou segure o dedo." checked={s.bubbleMode} onChange={(v) => set({ bubbleMode: v })} />
       <Toggle label="Ver a página inteira antes" hint="O primeiro toque em cada página mostra a arte; depois vêm os balões" checked={s.bubbleShowPageFirst} onChange={(v) => set({ bubbleShowPageFirst: v })} />
       <label className="range-row">
         <span>Tamanho do balão ampliado <b>{s.bubbleZoom.toFixed(1)}×</b></span>

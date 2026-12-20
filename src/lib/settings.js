@@ -12,7 +12,7 @@ export const DEFAULT_READER = {
   invertTap: false,       // inverte as laterais
   background: 'black',    // 'black' | 'gray' | 'white'
   keepAwake: true,
-  showPageNumber: true,
+  showPageNumber: false,
   doubleTapZoom: true,
   // modo balão a balão
   bubbleMode: false,
@@ -22,7 +22,11 @@ export const DEFAULT_READER = {
 };
 
 function load() {
-  try { return { ...DEFAULT_READER, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+    if (!saved.v) delete saved.showPageNumber; // v2: tela cheia por padrão
+    return { ...DEFAULT_READER, ...saved, v: 2 };
+  }
   catch { return { ...DEFAULT_READER }; }
 }
 
@@ -31,7 +35,7 @@ let current = load();
 
 export function getReaderSettings() { return current; }
 export function setReaderSettings(patch) {
-  current = { ...current, ...patch };
+  current = { ...current, ...patch, v: 2 };
   localStorage.setItem(KEY, JSON.stringify(current));
   listeners.forEach((l) => l(current));
 }

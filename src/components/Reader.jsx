@@ -22,7 +22,7 @@ export default function Reader({ comicId }) {
   const [error, setError] = useState(null);
   const [page, setPage] = useState(0);
   const [urls, setUrls] = useState({});
-  const [ui, setUi] = useState(true);
+  const [ui, setUi] = useState(false); // tela cheia: menus só aparecem com um toque no meio
   const [panel, setPanel] = useState(null); // 'settings' | null
   const [end, setEnd] = useState(null); // tela de fim
   const [editing, setEditing] = useState(false);
@@ -203,8 +203,10 @@ export default function Reader({ comicId }) {
     if (L.settings.invertTap && zone !== 'center') zone = zone === 'left' ? 'right' : 'left';
     const forward = (zone === 'right') !== L.rtl; // em mangá, a esquerda avança
 
+    if (L.ui) { setUi(false); return; } // com menus abertos, o toque só fecha os menus
     if (L.bubbleOn) {
-      if (zone === 'center' && y < 70) { setUi((u) => !u); return; }
+      // no modo balão, os menus abrem tocando na faixa de cima (ou segurando o dedo)
+      if (zone === 'center' && y < stageRef.current.clientHeight * 0.15) { setUi(true); return; }
       L.bubbleStep(zone !== 'center' && !forward ? -1 : 1);
       return;
     }
@@ -235,7 +237,9 @@ export default function Reader({ comicId }) {
     st.pointers.set(e.pointerId, p);
     if (st.pointers.size === 1) {
       st.start = { ...p, t: performance.now() };
-      st.moved = false; st.dragging = false; st.zoom0 = live.current.zoom;
+      st.moved = false; st.dragging = false; st.zoom0 = live.current.zoom; st.long = false;
+      clearTimeout(st.longTimer);
+      st.longTimer = setTimeout(() => { if (!st.moved && st.pointers.size === 1) { st.long = true; setUi((u) => !u); } }, 550);
     } else if (st.pointers.size === 2 && live.current.mode === 'paged' && !live.current.bubbleOn) {
       const [a, b] = [...st.pointers.values()];
       st.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, z: live.current.zoom };
@@ -261,7 +265,7 @@ export default function Reader({ comicId }) {
       return;
     }
     const dx = p.x - st.start.x, dy = p.y - st.start.y;
-    if (!st.moved && Math.hypot(dx, dy) > 10) st.moved = true;
+    if (!st.moved && Math.hypot(dx, dy) > 10) { st.moved = true; clearTimeout(st.longTimer); }
     if (!st.moved) return;
     if (L.zoom.s > 1) {
       setZoom(clampZoom({ s: st.zoom0.s, x: st.zoom0.x + dx, y: st.zoom0.y + dy }));
@@ -283,6 +287,8 @@ export default function Reader({ comicId }) {
     const rect = stageRef.current.getBoundingClientRect();
     const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     st.pointers.delete(e.pointerId);
+    clearTimeout(st.longTimer);
+    if (st.long) { st.long = false; return; }
     if (st.pinch) { if (st.pointers.size === 0) st.pinch = null; return; }
     if (st.pointers.size) return;
     const L = live.current;
@@ -305,7 +311,7 @@ export default function Reader({ comicId }) {
       setAnim(true); setDrag(0); setTimeout(() => setAnim(false), 200);
       return;
     }
-    if (!st.moved && performance.now() - st.start.t < 400) handleTap(p.x, p.y);
+    if (!st.moved && performance.now() - st.start.t < 500) handleTap(p.x, p.y);
   };
   const onPointerCancel = (e) => {
     const st = g.current;
@@ -413,7 +419,7 @@ export default function Reader({ comicId }) {
           dim={settings.bubbleDim}
         />
       )}
-      {bubbleOn && bubbleBusy && <div className="bubble-status">Procurando balões…</div>}
+      {bubbleOn && bubbleBusy && <div className="bubble-busy" aria-label="Procurando balões" />}
       {bubbleOn && !bubbleBusy && bubbles?.page === page && bubbles.boxes.length === 0 && ui && <div className="bubble-status">Nenhum balão nesta página</div>}
 
       {/* barras */}
