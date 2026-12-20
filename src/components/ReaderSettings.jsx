@@ -1,0 +1,76 @@
+import { IconClose } from './icons.jsx';
+import { resetReaderSettings } from '../lib/settings.js';
+
+function Seg({ value, options, onChange }) {
+  return (
+    <div className="seg">
+      {options.map(([v, label]) => (
+        <button key={v} type="button" className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{label}</button>
+      ))}
+    </div>
+  );
+}
+function Toggle({ label, hint, checked, onChange }) {
+  return (
+    <label className="toggle">
+      <span><strong>{label}</strong>{hint && <small>{hint}</small>}</span>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <i />
+    </label>
+  );
+}
+
+export function ReaderSettingsBody({ settings: s, set, direction, onDirection }) {
+  return (
+    <>
+      <h4>Forma de ler</h4>
+      <Seg value={s.mode} onChange={(v) => set({ mode: v })} options={[['paged', 'Página a página'], ['scroll', 'Rolagem vertical']]} />
+      {s.mode === 'paged' && (
+        <>
+          <Toggle label="Tocar nas laterais vira a página" hint="Toque no meio mostra/esconde os menus" checked={s.tapTurn} onChange={(v) => set({ tapTurn: v })} />
+          <Toggle label="Arrastar a folha" hint="Deslize para o lado para virar" checked={s.swipeTurn} onChange={(v) => set({ swipeTurn: v })} />
+          <Toggle label="Toque duplo para dar zoom" hint="Também dá para usar pinça com dois dedos" checked={s.doubleTapZoom} onChange={(v) => set({ doubleTapZoom: v })} />
+          <Toggle label="Inverter as laterais" checked={s.invertTap} onChange={(v) => set({ invertTap: v })} />
+          <h4>Animação ao virar</h4>
+          <Seg value={s.animation} onChange={(v) => set({ animation: v })} options={[['slide', 'Deslizar'], ['fade', 'Esmaecer'], ['none', 'Nenhuma']]} />
+        </>
+      )}
+      <h4>Sentido de leitura{onDirection ? ' (desta HQ)' : ''}</h4>
+      <Seg value={direction} onChange={(v) => (onDirection ? onDirection(v) : set({ direction: v }))} options={[['ltr', 'Ocidental →'], ['rtl', '← Mangá']]} />
+      <h4>Ajuste da página</h4>
+      <Seg value={s.fit} onChange={(v) => set({ fit: v })} options={[['contain', 'Tela inteira'], ['width', 'Largura'], ['height', 'Altura']]} />
+      <h4>Fundo</h4>
+      <Seg value={s.background} onChange={(v) => set({ background: v })} options={[['black', 'Preto'], ['gray', 'Cinza'], ['white', 'Branco']]} />
+      <Toggle label="Mostrar número da página" checked={s.showPageNumber} onChange={(v) => set({ showPageNumber: v })} />
+      <Toggle label="Manter a tela ligada" checked={s.keepAwake} onChange={(v) => set({ keepAwake: v })} />
+
+      <h4>Balão a balão</h4>
+      <Toggle label="Ler balão a balão" hint="Cada toque amplia o próximo balão, na ordem. Toque na lateral de trás para voltar." checked={s.bubbleMode} onChange={(v) => set({ bubbleMode: v })} />
+      <Toggle label="Ver a página inteira antes" hint="O primeiro toque em cada página mostra a arte; depois vêm os balões" checked={s.bubbleShowPageFirst} onChange={(v) => set({ bubbleShowPageFirst: v })} />
+      <label className="range-row">
+        <span>Tamanho do balão ampliado <b>{s.bubbleZoom.toFixed(1)}×</b></span>
+        <input type="range" min={1.3} max={3.5} step={0.1} value={s.bubbleZoom} onChange={(e) => set({ bubbleZoom: Number(e.target.value) })} />
+      </label>
+      <label className="range-row">
+        <span>Escurecer o fundo <b>{Math.round(s.bubbleDim * 100)}%</b></span>
+        <input type="range" min={0} max={0.95} step={0.05} value={s.bubbleDim} onChange={(e) => set({ bubbleDim: Number(e.target.value) })} />
+      </label>
+      <button className="btn ghost block" onClick={resetReaderSettings}>Restaurar padrão</button>
+    </>
+  );
+}
+
+export default function ReaderSettings({ onClose, ...props }) {
+  return (
+    <div className="sheet-backdrop light" onClick={onClose}>
+      <div className="sheet settings-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-handle" />
+        <div className="sheet-head">
+          <h2>Ajustes de leitura</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="Fechar"><IconClose /></button>
+        </div>
+        <ReaderSettingsBody {...props} />
+      </div>
+    </div>
+  );
+}

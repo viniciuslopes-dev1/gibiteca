@@ -1,0 +1,154 @@
+// Acesso às HQs no Supabase (tabela comics + bucket comics)
+import * as tus from 'tus-js-client';
+import { sb, BUCKET, getConfig } from './supabase.js';
+import { openBook, makeCover, sniffFormat } from './formats.js';
+import { parseFileName } from './meta.js';
+import { setCachedFile, removeCachedFile } from './cache.js';
+
+export async function listComics() {
+  const { data, error } = await sb().from('comics').select('*').order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+
+export async function getComic(id) {
+  if (!navigator.onLine) throw new Error('Sem internet');
+  const { data, error } = await sb().from('comics').select('*').eq('id', id).abortSignal(AbortSignal.timeout(8000)).single();
+  if (error) throw error;
+  return data;
+}
+
+export async function updateComic(id, patch) {
+  const { data, error } = await sb().from('comics').update(patch).eq('id', id).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteComic(comic) {
+  const parts = Array.from({ length: comic.file_parts || 1 }, (_, i) => partPath(comic.file_path, i));
+  const paths = [...parts, comic.cover_path].filter(Boolean);
+  if (paths.length) await sb().storage.from(BUCKET).remove(paths);
+  const { error } = await sb().from('comics').delete().eq('id', comic.id);
+  if (error) throw error;
+  await removeCachedFile(comic.id);
+}
+
+// ---------- capas: URLs assinadas guardadas por alguns dias ----------
+const COVER_KEY = 'gibiteca.covers';
+let coverCache = (() => { try { return JSON.parse(localStorage.getItem(COVER_KEY) || '{}'); } catch { return {}; } })();
+const COVER_TTL = 60 * 60 * 24 * 7; // 7 dias
+
+export async function coverUrls(comics) {
+  const now = Date.now();
+  const missing = comics.filter((c) => c.cover_path && !(coverCache[c.cover_path]?.exp > now + 3600e3)).map((c) => c.cover_path);
+  if (missing.length) {
+    for (let i = 0; i < missing.length; i += 100) {
+      const { data } = await sb().storage.from(BUCKET).createSignedUrls(missing.slice(i, i + 100), COVER_TTL);
+      (data || []).forEach((d) => { if (d.signedUrl) coverCache[d.path] = { url: d.signedUrl, exp: now + COVER_TTL * 1000 }; });
+    }
+    localStorage.setItem(COVER_KEY, JSON.stringify(coverCache));
+  }
+  const out = {};
+  comics.forEach((c) => { if (c.cover_path && coverCache[c.cover_path]) out[c.id] = coverCache[c.cover_path].url; });
+  return out;
+}
+
+// ---------- download com progresso ----------
+// Arquivos grandes ficam em partes: <base>, <base>.part1, <base>.part2…
+export const partPath = (base, i) => (i === 0 ? base : `${base}.part${i}`);
+export const PART_SIZE = 45 * 1024 * 1024;
+
+export async function downloadComic(comic, onProgress) {
+  const parts = comic.file_parts || 1;
+  const paths = Array.from({ length: parts }, (_, i) => partPath(comic.file_path, i));
+  const { data, error } = await sb().storage.from(BUCKET).createSignedUrls(paths, 3600);
+  if (error) throw error;
+  const total = comic.file_size || 0;
+  const chunks = [];
+  let got = 0;
+  for (const d of data) {
+    if (!d.signedUrl) throw new Error(d.error || 'Arquivo não encontrado no storage');
+    const res = await fetch(d.signedUrl);
+    if (!res.ok) throw new Error(`Falha ao baixar (${res.status})`);
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      if (total) onProgress?.(Math.min(1, got / total));
+    }
+  }
+  const blob = new Blob(chunks);
+  await setCachedFile(comic.id, blob);
+  return blob;
+}
+
+// ---------- upload ----------
+function tusUpload(file, objectName, contentType, onProgress) {
+  return new Promise(async (resolve, reject) => {
+    const { data: { session } } = await sb().auth.getSession();
+    const { url, key } = getConfig();
+    const projectRef = new URL(url).hostname.split('.')[0];
+    const endpoint = url.includes('.supabase.co')
+      ? `https://${projectRef}.storage.supabase.co/storage/v1/upload/resumable`
+      : `${url}/storage/v1/upload/resumable`;
+    const upload = new tus.Upload(file, {
+      endpoint,
+      retryDelays: [0, 1000, 3000, 5000, 10000],
+      headers: { authorization: `Bearer ${session.access_token}`, apikey: key, 'x-upsert': 'true' },
+      uploadDataDuringCreation: true,
+      removeFingerprintOnSuccess: true,
+      metadata: { bucketName: BUCKET, objectName, contentType, cacheControl: '3600' },
+      chunkSize: 6 * 1024 * 1024, // exigido pelo Supabase
+      onError: reject,
+      onProgress: (sent, total) => onProgress?.(sent / total),
+      onSuccess: () => resolve(objectName),
+    });
+    upload.findPreviousUploads().then((prev) => {
+      if (prev.length) upload.resumeFromPreviousUpload(prev[0]);
+      upload.start();
+    });
+  });
+}
+
+const CT = { cbz: 'application/vnd.comicbook+zip', cbr: 'application/vnd.comicbook-rar', cb7: 'application/x-cb7', cbt: 'application/x-cbt', pdf: 'application/pdf' };
+
+// Envia uma HQ: lê, gera capa, conta páginas, sobe arquivo e capa, cria o registro.
+export async function uploadComic(file, onStep) {
+  const { data: { user } } = await sb().auth.getUser();
+  onStep?.({ step: 'Lendo arquivo…', progress: 0 });
+  const format = await sniffFormat(file, file.name);
+  if (!format) throw new Error('Formato não suportado');
+  const book = await openBook(file, format);
+  onStep?.({ step: 'Gerando capa…', progress: 0 });
+  const cover = await makeCover(book);
+  const pageCount = book.pageCount;
+  book.close();
+
+  const id = crypto.randomUUID();
+  const ext = file.name.split('.').pop().toLowerCase();
+  const filePath = `${user.id}/${id}/comic.${SAFE_EXT.has(ext) ? ext : format}`;
+  const coverPath = `${user.id}/${id}/cover.jpg`;
+
+  const parts = Math.max(1, Math.ceil(file.size / PART_SIZE));
+  for (let i = 0; i < parts; i++) {
+    const slice = parts === 1 ? file : file.slice(i * PART_SIZE, Math.min(file.size, (i + 1) * PART_SIZE));
+    await tusUpload(slice, partPath(filePath, i), parts === 1 ? CT[format] : 'application/octet-stream',
+      (p) => onStep?.({ step: parts > 1 ? `Enviando parte ${i + 1}/${parts}…` : 'Enviando…', progress: (i + p) / parts }));
+  }
+  onStep?.({ step: 'Salvando…', progress: 1 });
+  const up = await sb().storage.from(BUCKET).upload(coverPath, cover, { contentType: 'image/jpeg', upsert: true });
+  if (up.error) throw up.error;
+
+  const meta = parseFileName(file.name);
+  const { data, error } = await sb().from('comics').insert({
+    id, title: meta.title, series: meta.series, issue: meta.issue, year: meta.year,
+    format, file_path: filePath, file_parts: parts, cover_path: coverPath, file_size: file.size, page_count: pageCount,
+  }).select().single();
+  if (error) throw error;
+  await setCachedFile(id, file);
+  onStep?.({ step: 'Pronto', progress: 1 });
+  return data;
+}
+const SAFE_EXT = new Set(['cbz', 'cbr', 'cb7', 'cbt', 'pdf', 'zip', 'rar', '7z', 'tar']);

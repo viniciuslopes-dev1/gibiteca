@@ -1,0 +1,67 @@
+import { useState } from 'react';
+import { updateComic, deleteComic, downloadComic } from '../lib/library.js';
+import { removeCachedFile } from '../lib/cache.js';
+import { formatBytes } from '../lib/meta.js';
+import { go } from '../App.jsx';
+import { IconClose, IconStar, IconTrash, IconCheck, IconBook, IconDownload, IconRefresh } from './icons.jsx';
+
+export default function ComicSheet({ comic, cover, offline, onClose, onChanged, onOfflineChange }) {
+  const [edit, setEdit] = useState(false);
+  const [form, setForm] = useState({ title: comic.title, series: comic.series || '', issue: comic.issue || '', year: comic.year || '' });
+  const [busy, setBusy] = useState(null);
+  const [err, setErr] = useState(null);
+
+  const run = async (label, fn) => {
+    setBusy(label); setErr(null);
+    try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(null); }
+  };
+  const patch = (p) => run('save', async () => onChanged(await updateComic(comic.id, p)));
+
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-handle" />
+        <div className="detail">
+          <div className="detail-cover">{cover ? <img src={cover} alt="" /> : null}</div>
+          <div className="detail-info">
+            <h2>{comic.title}</h2>
+            {comic.series && <div className="muted">{comic.series}{comic.issue ? ` · #${comic.issue}` : ''}{comic.year ? ` · ${comic.year}` : ''}</div>}
+            <div className="muted small">{comic.format.toUpperCase()} · {comic.page_count} páginas · {formatBytes(comic.file_size)}</div>
+            <div className="muted small">{comic.finished ? 'Lida' : comic.current_page > 0 ? `Parou na página ${comic.current_page + 1}` : 'Não lida'}</div>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Fechar"><IconClose /></button>
+        </div>
+
+        {edit ? (
+          <form className="edit-form" onSubmit={(e) => { e.preventDefault(); patch({ title: form.title.trim() || comic.title, series: form.series.trim() || null, issue: form.issue.trim() || null, year: form.year ? Number(form.year) : null }).then(() => setEdit(false)); }}>
+            <label>Título<input className="field" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+            <div className="row2">
+              <label>Série<input className="field" value={form.series} onChange={(e) => setForm({ ...form, series: e.target.value })} /></label>
+              <label>Número<input className="field" value={form.issue} onChange={(e) => setForm({ ...form, issue: e.target.value })} /></label>
+              <label>Ano<input className="field" inputMode="numeric" value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value.replace(/\D/g, '').slice(0, 4) })} /></label>
+            </div>
+            <div className="row-btns">
+              <button type="button" className="btn" onClick={() => setEdit(false)}>Cancelar</button>
+              <button className="btn primary" disabled={!!busy}>Salvar</button>
+            </div>
+          </form>
+        ) : (
+          <div className="actions">
+            <button className="btn primary block" onClick={() => go('/read/' + comic.id)}><IconBook size={18} /> {comic.current_page > 0 && !comic.finished ? 'Continuar lendo' : 'Ler'}</button>
+            <div className="action-grid">
+              <button className="act" onClick={() => patch({ favorite: !comic.favorite })}><IconStar filled={comic.favorite} />{comic.favorite ? 'Desfavoritar' : 'Favoritar'}</button>
+              <button className="act" onClick={() => patch(comic.finished ? { finished: false } : { finished: true, current_page: Math.max(0, (comic.page_count || 1) - 1) })}><IconCheck />{comic.finished ? 'Marcar não lida' : 'Marcar lida'}</button>
+              <button className="act" onClick={() => patch({ current_page: 0, finished: false, last_read_at: null })}><IconRefresh />Recomeçar</button>
+              <button className="act" onClick={() => setEdit(true)}><IconBook />Editar dados</button>
+              {offline
+                ? <button className="act" onClick={() => run('off', async () => { await removeCachedFile(comic.id); onOfflineChange(comic.id, false); })}><IconDownload />Tirar do aparelho</button>
+                : <button className="act" onClick={() => run('dl', async () => { await downloadComic(comic); onOfflineChange(comic.id, true); })}><IconDownload />{busy === 'dl' ? 'Baixando…' : 'Baixar p/ offline'}</button>}
+              <button className="act danger" onClick={() => { if (confirm(`Excluir "${comic.title}" da estante? O arquivo será apagado do Supabase.`)) run('del', async () => { await deleteComic(comic); onChanged(comic, true); }); }}><IconTrash />Excluir</button>
+            </div>
+          </div>
+        )}
+        {err && <p className="err">{err}</p>}
+      </div>
+    </div>
+  );
+}

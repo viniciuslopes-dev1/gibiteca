@@ -1,0 +1,518 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { getComic, updateComic, downloadComic, listComics } from '../lib/library.js';
+import { getCachedFile, getMisc, setMisc } from '../lib/cache.js';
+import { openBook } from '../lib/formats.js';
+import { getBubbles } from '../lib/bubbles.js';
+import { useReaderSettings } from '../lib/settings.js';
+import { naturalCompare } from '../lib/natural.js';
+import { go } from '../App.jsx';
+import ReaderSettings from './ReaderSettings.jsx';
+import BubbleLayer from './BubbleLayer.jsx';
+import BubbleEditor from './BubbleEditor.jsx';
+import { IconBack, IconBubble, IconSliders, IconEdit } from './icons.jsx';
+
+const KEEP = 5; // páginas mantidas em memória ao redor da atual
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+export default function Reader({ comicId }) {
+  const [settings, setSettings] = useReaderSettings();
+  const [comic, setComic] = useState(null);
+  const [book, setBook] = useState(null);
+  const [loading, setLoading] = useState({ step: 'Abrindo…', progress: null });
+  const [error, setError] = useState(null);
+  const [page, setPage] = useState(0);
+  const [urls, setUrls] = useState({});
+  const [ui, setUi] = useState(true);
+  const [panel, setPanel] = useState(null); // 'settings' | null
+  const [end, setEnd] = useState(null); // tela de fim
+  const [editing, setEditing] = useState(false);
+
+  const rtl = (comic?.reading_dir || settings.direction) === 'rtl';
+  const bubbleOn = settings.bubbleMode;
+  const mode = bubbleOn ? 'paged' : settings.mode;
+  const count = book?.pageCount || 0;
+
+  // ---------- abrir a HQ ----------
+  useEffect(() => {
+    let alive = true;
+    let opened = null;
+    (async () => {
+      try {
+        let row;
+        try { row = await getComic(comicId); setMisc('comic:' + comicId, row); }
+        catch (e) { row = await getMisc('comic:' + comicId); if (!row) throw e; }
+        if (!alive) return;
+        setComic(row);
+        let blob = await getCachedFile(comicId);
+        if (!blob) {
+          setLoading({ step: 'Baixando…', progress: 0 });
+          blob = await downloadComic(row, (p) => alive && setLoading({ step: 'Baixando…', progress: p }));
+        }
+        if (!alive) return;
+        setLoading({ step: 'Preparando páginas…', progress: null });
+        opened = await openBook(blob, row.format);
+        if (!alive) { opened.close(); return; }
+        setPage(clamp(row.finished ? 0 : row.current_page || 0, 0, opened.pageCount - 1));
+        setBook(opened);
+        if (row.page_count !== opened.pageCount) updateComic(row.id, { page_count: opened.pageCount }).catch(() => {});
+      } catch (e) {
+        if (alive) setError(e.message || String(e));
+      }
+    })();
+    return () => { alive = false; opened?.close(); };
+  }, [comicId]);
+
+  // ---------- páginas ao redor ----------
+  useEffect(() => {
+    if (!book || mode === 'scroll') return;
+    let alive = true;
+    for (const i of [page, page + 1, page - 1, page + 2]) {
+      if (i < 0 || i >= count) continue;
+      book.getPageUrl(i).then((u) => alive && u && setUrls((o) => (o[i] === u ? o : { ...o, [i]: u }))).catch(() => {});
+    }
+    book.trim(page, KEEP);
+    setUrls((o) => {
+      const n = {};
+      for (const k in o) if (Math.abs(k - page) <= KEEP) n[k] = o[k];
+      return n;
+    });
+    return () => { alive = false; };
+  }, [book, page, mode, count]);
+
+  // ---------- salvar progresso ----------
+  useEffect(() => {
+    if (!comic || !count) return;
+    const t = setTimeout(() => {
+      const finished = page >= count - 1 ? true : comic.finished && page !== 0 ? comic.finished : false;
+      const patch = { current_page: page, last_read_at: new Date().toISOString(), finished };
+      setMisc('comic:' + comic.id, { ...comic, ...patch });
+      updateComic(comic.id, patch).catch(() => {});
+    }, 700);
+    return () => clearTimeout(t);
+  }, [page, comic, count]);
+
+  // ---------- tela sempre ligada ----------
+  useEffect(() => {
+    if (!settings.keepAwake || !('wakeLock' in navigator)) return;
+    let lock = null;
+    const req = () => navigator.wakeLock.request('screen').then((l) => { lock = l; }).catch(() => {});
+    req();
+    const onVis = () => document.visibilityState === 'visible' && req();
+    document.addEventListener('visibilitychange', onVis);
+    return () => { document.removeEventListener('visibilitychange', onVis); lock?.release().catch(() => {}); };
+  }, [settings.keepAwake]);
+
+  // ---------- virar página ----------
+  const stageRef = useRef(null);
+  const [drag, setDrag] = useState(0);
+  const [anim, setAnim] = useState(false);
+  const turning = useRef(false);
+  const enterFromEnd = useRef(false);
+  const [zoom, setZoom] = useState({ s: 1, x: 0, y: 0 });
+
+  const finishBook = useCallback(async () => {
+    setEnd({ next: null });
+    if (!comic?.series) return;
+    try {
+      const all = (await listComics()).filter((c) => c.series === comic.series && c.id !== comic.id);
+      const sorted = [...all, comic].sort((a, b) => naturalCompare(a.issue || a.title, b.issue || b.title));
+      const next = sorted[sorted.findIndex((c) => c.id === comic.id) + 1];
+      setEnd({ next: next || null });
+    } catch { /* offline */ }
+  }, [comic]);
+
+  const turn = useCallback((delta, fromEnd = false) => {
+    if (turning.current) return;
+    const target = page + delta;
+    if (target >= count) { finishBook(); return; }
+    if (target < 0) return;
+    enterFromEnd.current = fromEnd;
+    setZoom({ s: 1, x: 0, y: 0 });
+    if (settings.animation === 'slide' && mode === 'paged') {
+      const W = stageRef.current?.clientWidth || innerWidth;
+      turning.current = true;
+      setAnim(true);
+      setDrag(-delta * (rtl ? -1 : 1) * W);
+      setTimeout(() => {
+        setAnim(false);
+        setDrag(0);
+        setPage(target);
+        turning.current = false;
+      }, 230);
+    } else {
+      setPage(target);
+    }
+  }, [page, count, settings.animation, mode, rtl, finishBook]);
+
+  const jump = (p) => { setZoom({ s: 1, x: 0, y: 0 }); setPage(clamp(p, 0, count - 1)); };
+
+  // ---------- balões ----------
+  const [bubbles, setBubbles] = useState(null); // {page, boxes, panels} | null
+  const [bIdx, setBIdx] = useState(-1);
+  const [bubbleBusy, setBubbleBusy] = useState(false);
+  useEffect(() => {
+    if (!bubbleOn || !book || !comic) { setBubbles(null); return; }
+    let alive = true;
+    setBubbleBusy(true);
+    setBubbles(null);
+    getBubbles(comic.id, page, () => book.getPageBlob(page), rtl)
+      .then((r) => {
+        if (!alive) return;
+        setBubbles({ page, ...r });
+        const first = settings.bubbleShowPageFirst ? -1 : 0;
+        setBIdx(enterFromEnd.current ? r.boxes.length - 1 : Math.min(first, r.boxes.length - 1));
+        enterFromEnd.current = false;
+      })
+      .catch(() => alive && setBubbles({ page, boxes: [], panels: [] }))
+      .finally(() => alive && setBubbleBusy(false));
+    // adianta a próxima página
+    if (page + 1 < count) setTimeout(() => getBubbles(comic.id, page + 1, () => book.getPageBlob(page + 1), rtl).catch(() => {}), 400);
+    return () => { alive = false; };
+  }, [bubbleOn, book, comic, page, rtl, count, settings.bubbleShowPageFirst]);
+
+  const bubbleStep = useCallback((dir) => {
+    if (bubbleBusy || !bubbles) return;
+    const n = bubbles.boxes.length;
+    const min = settings.bubbleShowPageFirst ? -1 : 0;
+    if (dir > 0) {
+      if (bIdx < n - 1) setBIdx(bIdx + 1);
+      else turn(1);
+    } else {
+      if (bIdx > min && n) setBIdx(bIdx - 1);
+      else turn(-1, true);
+    }
+  }, [bubbleBusy, bubbles, bIdx, settings.bubbleShowPageFirst, turn]);
+
+  // ---------- gestos ----------
+  const g = useRef({ pointers: new Map() });
+  const lastTap = useRef({ t: 0, x: 0, y: 0, timer: null });
+  const live = useRef({});
+  live.current = { page, count, settings, mode, rtl, zoom, bubbleOn, turn, bubbleStep, ui };
+
+  const clampZoom = (z) => {
+    const el = stageRef.current; if (!el) return z;
+    const W = el.clientWidth, H = el.clientHeight;
+    const s = clamp(z.s, 1, 5);
+    return { s, x: clamp(z.x, W - W * s, 0), y: clamp(z.y, H - H * s, 0) };
+  };
+
+  const handleTap = (x, y) => {
+    const L = live.current;
+    const W = stageRef.current.clientWidth;
+    let zone = x < W * 0.3 ? 'left' : x > W * 0.7 ? 'right' : 'center';
+    if (L.settings.invertTap && zone !== 'center') zone = zone === 'left' ? 'right' : 'left';
+    const forward = (zone === 'right') !== L.rtl; // em mangá, a esquerda avança
+
+    if (L.bubbleOn) {
+      if (zone === 'center' && y < 70) { setUi((u) => !u); return; }
+      L.bubbleStep(zone !== 'center' && !forward ? -1 : 1);
+      return;
+    }
+    if (zone === 'center' || !L.settings.tapTurn || L.mode === 'scroll') {
+      if (L.settings.doubleTapZoom && L.mode === 'paged') {
+        const lt = lastTap.current;
+        if (Date.now() - lt.t < 280 && Math.hypot(x - lt.x, y - lt.y) < 40) {
+          clearTimeout(lt.timer); lt.t = 0;
+          setZoom((z) => (z.s > 1 ? { s: 1, x: 0, y: 0 } : clampZoom({ s: 2.5, x: x - x * 2.5, y: y - y * 2.5 })));
+          return;
+        }
+        lt.t = Date.now(); lt.x = x; lt.y = y;
+        lt.timer = setTimeout(() => setUi((u) => !u), 280);
+        return;
+      }
+      setUi((u) => !u);
+      return;
+    }
+    setUi(false);
+    L.turn(forward ? 1 : -1);
+  };
+
+  const onPointerDown = (e) => {
+    if (editing) return;
+    const st = g.current;
+    const rect = stageRef.current.getBoundingClientRect();
+    const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    st.pointers.set(e.pointerId, p);
+    if (st.pointers.size === 1) {
+      st.start = { ...p, t: performance.now() };
+      st.moved = false; st.dragging = false; st.zoom0 = live.current.zoom;
+    } else if (st.pointers.size === 2 && live.current.mode === 'paged' && !live.current.bubbleOn) {
+      const [a, b] = [...st.pointers.values()];
+      st.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, z: live.current.zoom };
+      st.dragging = false; st.moved = true; setDrag(0);
+    }
+  };
+
+  const onPointerMove = (e) => {
+    const st = g.current;
+    if (!st.pointers.has(e.pointerId)) return;
+    const rect = stageRef.current.getBoundingClientRect();
+    const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    st.pointers.set(e.pointerId, p);
+    const L = live.current;
+    if (st.pinch && st.pointers.size === 2) {
+      const [a, b] = [...st.pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+      const z0 = st.pinch.z;
+      const s = clamp(z0.s * (d / st.pinch.d), 1, 5);
+      const k = s / z0.s;
+      setZoom(clampZoom({ s, x: cx - (st.pinch.cx - z0.x) * k, y: cy - (st.pinch.cy - z0.y) * k }));
+      return;
+    }
+    const dx = p.x - st.start.x, dy = p.y - st.start.y;
+    if (!st.moved && Math.hypot(dx, dy) > 10) st.moved = true;
+    if (!st.moved) return;
+    if (L.zoom.s > 1) {
+      setZoom(clampZoom({ s: st.zoom0.s, x: st.zoom0.x + dx, y: st.zoom0.y + dy }));
+      return;
+    }
+    if (L.mode === 'paged' && L.settings.swipeTurn && !L.bubbleOn) {
+      if (!st.dragging && Math.abs(dx) > Math.abs(dy) * 1.2) st.dragging = true;
+      if (st.dragging) {
+        const forwardDrag = (dx < 0) !== L.rtl;
+        const atEdge = (forwardDrag && L.page >= L.count - 1) || (!forwardDrag && L.page <= 0);
+        setDrag(atEdge ? dx * 0.3 : dx);
+      }
+    }
+  };
+
+  const onPointerUp = (e) => {
+    const st = g.current;
+    if (!st.pointers.has(e.pointerId)) return;
+    const rect = stageRef.current.getBoundingClientRect();
+    const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    st.pointers.delete(e.pointerId);
+    if (st.pinch) { if (st.pointers.size === 0) st.pinch = null; return; }
+    if (st.pointers.size) return;
+    const L = live.current;
+    if (st.dragging) {
+      const dx = p.x - st.start.x;
+      const v = dx / (performance.now() - st.start.t);
+      const W = stageRef.current.clientWidth;
+      if (Math.abs(dx) > W * 0.18 || Math.abs(v) > 0.45) {
+        const forward = (dx < 0) !== L.rtl;
+        const target = L.page + (forward ? 1 : -1);
+        if (target >= 0 && target < L.count) {
+          turning.current = true;
+          setAnim(true);
+          setDrag((dx < 0 ? -1 : 1) * W);
+          setTimeout(() => { setAnim(false); setDrag(0); setPage(target); setZoom({ s: 1, x: 0, y: 0 }); turning.current = false; }, 200);
+          return;
+        }
+        if (target >= L.count) { setAnim(true); setDrag(0); setTimeout(() => setAnim(false), 200); finishBook(); return; }
+      }
+      setAnim(true); setDrag(0); setTimeout(() => setAnim(false), 200);
+      return;
+    }
+    if (!st.moved && performance.now() - st.start.t < 400) handleTap(p.x, p.y);
+  };
+  const onPointerCancel = (e) => {
+    const st = g.current;
+    st.pointers.delete(e.pointerId);
+    if (st.dragging) { setAnim(true); setDrag(0); setTimeout(() => setAnim(false), 200); st.dragging = false; }
+    st.pinch = null;
+  };
+
+  // teclado (iPad / computador)
+  useEffect(() => {
+    const onKey = (e) => {
+      const L = live.current;
+      if (e.key === 'ArrowRight' || e.key === ' ') L.bubbleOn ? L.bubbleStep(L.rtl ? -1 : 1) : L.turn(L.rtl ? -1 : 1);
+      else if (e.key === 'ArrowLeft') L.bubbleOn ? L.bubbleStep(L.rtl ? 1 : -1) : L.turn(L.rtl ? 1 : -1);
+      else if (e.key === 'Escape') go('/');
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, []);
+
+  // ---------- imagem atual (para posicionar os balões) ----------
+  const imgRefs = useRef({});
+  const [imgRect, setImgRect] = useState(null);
+  const measure = useCallback(() => {
+    const el = imgRefs.current[page];
+    if (el && el.naturalWidth) setImgRect(el.getBoundingClientRect());
+  }, [page]);
+  useLayoutEffect(() => { measure(); }, [measure, urls, settings.fit, drag === 0]);
+  useEffect(() => { addEventListener('resize', measure); return () => removeEventListener('resize', measure); }, [measure]);
+
+  // ---------- render ----------
+  const bg = { black: '#000', gray: '#1d1d22', white: '#f4f4f4' }[settings.background];
+  const title = comic?.title || '';
+
+  if (error) {
+    return (
+      <div className="reader-msg">
+        <p className="err">{error}</p>
+        <button className="btn" onClick={() => go('/')}>Voltar para a estante</button>
+      </div>
+    );
+  }
+  if (!book) {
+    return (
+      <div className="reader-msg">
+        <div className="spinner" />
+        <p>{loading.step}{loading.progress != null ? ` ${Math.round(loading.progress * 100)}%` : ''}</p>
+        {loading.progress != null && <div className="bar wide"><i style={{ width: Math.round(loading.progress * 100) + '%' }} /></div>}
+        <button className="btn ghost" onClick={() => go('/')}>Cancelar</button>
+      </div>
+    );
+  }
+
+  const showBubble = bubbleOn && bubbles?.page === page && bIdx >= 0 && bubbles.boxes[bIdx] && imgRect && drag === 0 && !anim;
+
+  return (
+    <div className={`reader fit-${settings.fit}`} style={{ background: bg }}>
+      {mode === 'scroll' ? (
+        <ScrollView book={book} count={count} page={page} onPage={setPage} onTap={() => setUi((u) => !u)} fit={settings.fit} />
+      ) : (
+        <div
+          ref={stageRef}
+          className={'stage' + (zoom.s > 1 ? ' zoomed' : '')}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
+        >
+          {[page - 1, page, page + 1].filter((i) => i >= 0 && i < count).map((i) => {
+            const off = (i - page) * (rtl ? -1 : 1);
+            if (settings.animation !== 'slide' && i !== page && drag === 0) return null;
+            const current = i === page;
+            return (
+              <div
+                key={i}
+                className={'slot' + (anim ? ' anim' : '') + (current && settings.animation === 'fade' ? ' fade' : '')}
+                style={{ transform: `translate3d(calc(${off * 100}% + ${drag}px),0,0)` }}
+              >
+                <div className="zoomer" style={current ? { transform: `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.s})` } : undefined}>
+                  {urls[i] ? (
+                    <img
+                      ref={(el) => { imgRefs.current[i] = el; }}
+                      src={urls[i]}
+                      alt={`Página ${i + 1}`}
+                      draggable={false}
+                      onLoad={current ? measure : undefined}
+                    />
+                  ) : <div className="spinner" />}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {showBubble && (
+        <BubbleLayer
+          key={`${page}:${bIdx}`}
+          src={urls[page]}
+          rect={imgRect}
+          box={bubbles.boxes[bIdx]}
+          index={bIdx}
+          total={bubbles.boxes.length}
+          zoom={settings.bubbleZoom}
+          dim={settings.bubbleDim}
+        />
+      )}
+      {bubbleOn && bubbleBusy && <div className="bubble-status">Procurando balões…</div>}
+      {bubbleOn && !bubbleBusy && bubbles?.page === page && bubbles.boxes.length === 0 && ui && <div className="bubble-status">Nenhum balão nesta página</div>}
+
+      {/* barras */}
+      <div className={'reader-top' + (ui ? '' : ' hidden')}>
+        <button className="icon-btn" onClick={() => go('/')} aria-label="Voltar"><IconBack /></button>
+        <div className="reader-title">{title}</div>
+        {bubbleOn && <button className="icon-btn" onClick={() => setEditing(true)} aria-label="Editar balões"><IconEdit /></button>}
+        <button className={'icon-btn' + (bubbleOn ? ' active' : '')} onClick={() => setSettings({ bubbleMode: !bubbleOn })} aria-label="Modo balão a balão"><IconBubble /></button>
+        <button className="icon-btn" onClick={() => setPanel('settings')} aria-label="Ajustes de leitura"><IconSliders /></button>
+      </div>
+      <div className={'reader-bottom' + (ui ? '' : ' hidden')}>
+        <span className="pg">{page + 1}</span>
+        <input type="range" min={0} max={count - 1} value={page} dir={rtl ? 'rtl' : 'ltr'} onChange={(e) => jump(Number(e.target.value))} />
+        <span className="pg">{count}</span>
+      </div>
+      {!ui && settings.showPageNumber && <div className="page-pill">{page + 1} / {count}</div>}
+
+      {panel === 'settings' && (
+        <ReaderSettings
+          settings={settings}
+          set={setSettings}
+          direction={rtl ? 'rtl' : 'ltr'}
+          onDirection={(d) => { setComic((c) => ({ ...c, reading_dir: d })); updateComic(comic.id, { reading_dir: d }).catch(() => {}); }}
+          onClose={() => setPanel(null)}
+        />
+      )}
+
+      {editing && urls[page] && (
+        <BubbleEditor
+          comicId={comic.id}
+          page={page}
+          src={urls[page]}
+          data={bubbles?.page === page ? bubbles : { boxes: [], panels: [] }}
+          rtl={rtl}
+          getBlob={() => book.getPageBlob(page)}
+          onClose={(updated) => { setEditing(false); if (updated) { setBubbles({ page, ...updated }); setBIdx(settings.bubbleShowPageFirst ? -1 : 0); } }}
+        />
+      )}
+
+      {end && (
+        <div className="end-screen" onClick={() => setEnd(null)}>
+          <div className="end-card" onClick={(e) => e.stopPropagation()}>
+            <h2>Fim! 🎉</h2>
+            <p className="muted">Você terminou <strong>{title}</strong>.</p>
+            {end.next && <button className="btn primary block" onClick={() => go('/read/' + end.next.id)}>Ler a próxima: {end.next.title}</button>}
+            <button className="btn block" onClick={() => go('/')}>Voltar para a estante</button>
+            <button className="btn ghost block" onClick={() => setEnd(null)}>Continuar aqui</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- rolagem vertical contínua ----------
+function ScrollView({ book, count, page, onPage, onTap, fit }) {
+  const ref = useRef(null);
+  const [urls, setUrls] = useState({});
+  const [ratios, setRatios] = useState({});
+  const startPage = useRef(page);
+  const tap = useRef(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current?.querySelector(`[data-i="${startPage.current}"]`);
+    el?.scrollIntoView({ block: 'start' });
+  }, []);
+
+  useEffect(() => {
+    const root = ref.current;
+    const io = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        const i = Number(en.target.dataset.i);
+        if (en.isIntersecting) {
+          for (const j of [i, i + 1, i + 2]) {
+            if (j < count) book.getPageUrl(j).then((u) => setUrls((o) => (o[j] ? o : { ...o, [j]: u }))).catch(() => {});
+          }
+        }
+      }
+    }, { root, rootMargin: '150% 0px' });
+    const cur = new IntersectionObserver((entries) => {
+      for (const en of entries) if (en.isIntersecting) onPage(Number(en.target.dataset.i));
+    }, { root, rootMargin: '-45% 0px -45% 0px' });
+    root.querySelectorAll('[data-i]').forEach((n) => { io.observe(n); cur.observe(n); });
+    return () => { io.disconnect(); cur.disconnect(); };
+  }, [book, count, onPage]);
+
+  const items = useMemo(() => Array.from({ length: count }, (_, i) => i), [count]);
+  return (
+    <div
+      ref={ref}
+      className={'scroller fit-' + fit}
+      onPointerDown={(e) => { tap.current = { x: e.clientX, y: e.clientY, t: Date.now() }; }}
+      onPointerUp={(e) => { const t = tap.current; if (t && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 8 && Date.now() - t.t < 350) onTap(); }}
+    >
+      {items.map((i) => (
+        <div key={i} data-i={i} className="scroll-page" style={{ aspectRatio: urls[i] ? undefined : `1 / ${ratios[i] || 1.54}` }}>
+          {urls[i] && <img src={urls[i]} alt={`Página ${i + 1}`} draggable={false} onLoad={(e) => { const im = e.currentTarget; setRatios((r) => ({ ...r, [i]: im.naturalHeight / im.naturalWidth })); }} />}
+        </div>
+      ))}
+    </div>
+  );
+}

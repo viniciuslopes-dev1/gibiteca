@@ -1,0 +1,50 @@
+// Ordem de leitura dos balões, usada pelo detector e pelo editor de balões.
+// ordem de leitura: quadros na ordem do corte; dentro do quadro, linhas de cima p/ baixo
+export function orderBoxes(boxes, panels, rtl) {
+  const panelOf = (b) => {
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    let best = -1, bestD = Infinity;
+    panels.forEach((p, i) => {
+      const inside = cx >= p.x && cx <= p.x + p.w && cy >= p.y && cy <= p.y + p.h;
+      const d = inside ? 0 : Math.hypot(cx - (p.x + p.w / 2), cy - (p.y + p.h / 2));
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    return best;
+  };
+  // ordena quadros: por faixas (linhas de quadros) e direção
+  const pOrder = panels.map((p, i) => ({ ...p, i }));
+  sortReading(pOrder, rtl);
+  const rank = new Map(pOrder.map((p, k) => [p.i, k]));
+  const groups = new Map();
+  for (const b of boxes) {
+    const k = panels.length ? rank.get(panelOf(b)) ?? 0 : 0;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(b);
+  }
+  const result = [];
+  [...groups.keys()].sort((a, b) => a - b).forEach((k) => {
+    const g = groups.get(k);
+    sortReading(g, rtl);
+    result.push(...g);
+  });
+  return result;
+}
+
+function sortReading(items, rtl) {
+  items.sort((a, b) => a.y - b.y);
+  const rows = [];
+  for (const it of items) {
+    const row = rows.find((r) => {
+      const top = Math.max(r.y0, it.y), bot = Math.min(r.y1, it.y + it.h);
+      return bot - top > Math.min(r.y1 - r.y0, it.h) * 0.4;
+    });
+    if (row) { row.items.push(it); row.y0 = Math.min(row.y0, it.y); row.y1 = Math.max(row.y1, it.y + it.h); }
+    else rows.push({ y0: it.y, y1: it.y + it.h, items: [it] });
+  }
+  rows.sort((a, b) => a.y0 - b.y0);
+  items.length = 0;
+  for (const r of rows) {
+    r.items.sort((a, b) => (rtl ? (b.x + b.w) - (a.x + a.w) : a.x - b.x));
+    items.push(...r.items);
+  }
+}

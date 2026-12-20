@@ -1,0 +1,27 @@
+{
+  "name": "gibiteca",
+  "version": "1.0.0",
+  "description": "Leitor de HQs PWA (CBZ, CBR, CB7, CBT, PDF) com Supabase",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "fflate": "^0.8.4",
+    "idb-keyval": "^6.3.0",
+    "libarchive.js": "^2.0.2",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tus-js-client": "^4.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.4",
+    "vite-plugin-pwa": "^2.0.0"
+  },
+  "private": true,
+  "type": "module"
+}
