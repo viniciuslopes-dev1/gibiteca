@@ -114,7 +114,8 @@ async function loadPdf() {
 
 async function openPdf(blob) {
   const lib = await loadPdf();
-  const doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+  const task = lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
+  const doc = await task.promise;
   const targetW = Math.min(2200, Math.round(Math.max(window.screen.width, window.screen.height) * Math.min(window.devicePixelRatio || 1, 2)));
   let chain = Promise.resolve(); // pdf.js renderiza melhor uma página por vez
   return {
@@ -139,7 +140,7 @@ async function openPdf(blob) {
       chain = job.catch(() => {});
       return job;
     },
-    close() { doc.destroy(); },
+    close() { (task.destroy ? task.destroy() : doc.destroy?.())?.catch?.(() => {}); },
   };
 }
 
