@@ -13,7 +13,8 @@ create table if not exists public.comics (
   file_path     text not null,
   cover_path    text,
   file_size     bigint,
-  file_parts    int not null default 1,         -- arquivos grandes são guardados em partes de 45 MB (limite do plano grátis: 50 MB por arquivo)
+  file_parts    int not null default 1,
+  storage       text not null default 'supabase' check (storage in ('supabase', 'r2')), -- onde está o arquivo         -- arquivos grandes são guardados em partes de 45 MB (limite do plano grátis: 50 MB por arquivo)
   page_count    int,
   current_page  int not null default 0,
   finished      boolean not null default false,

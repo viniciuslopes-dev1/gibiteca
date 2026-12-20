@@ -52,7 +52,7 @@ export default function UploadSheet({ onClose, onUploaded }) {
             ))}
           </ul>
         )}
-        <p className="muted small">Arquivos acima de 45 MB são guardados em partes; o plano grátis do Supabase tem 1 GB de espaço no total.</p>
+        <p className="muted small">Com o Cloudflare R2 configurado, as HQs vão para lá (10 GB grátis). Sem ele, ficam no Supabase (1 GB).</p>
       </div>
     </div>
   );

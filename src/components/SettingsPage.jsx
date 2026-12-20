@@ -3,6 +3,7 @@ import { sb, getConfig, clearConfig } from '../lib/supabase.js';
 import { clearFileCache, storageEstimate, cachedIds } from '../lib/cache.js';
 import { useReaderSettings } from '../lib/settings.js';
 import { formatBytes } from '../lib/meta.js';
+import { r2Configured, migrateToR2 } from '../lib/library.js';
 import { go } from '../App.jsx';
 import { ReaderSettingsBody } from './ReaderSettings.jsx';
 import { IconBack } from './icons.jsx';
@@ -13,6 +14,15 @@ export default function SettingsPage({ session }) {
   const [nCached, setNCached] = useState(0);
   const refresh = () => { storageEstimate().then(setEst); cachedIds().then((k) => setNCached(k.length)); };
   useEffect(refresh, []);
+  const [r2, setR2] = useState(null);
+  const [mig, setMig] = useState(null);
+  useEffect(() => { r2Configured().then(setR2); }, []);
+  const runMigration = async () => {
+    try {
+      const n = await migrateToR2((st) => setMig({ ...st, running: true }));
+      setMig({ running: false, msg: n ? `${n} HQ(s) movidas para o R2.` : 'Todas as HQs já estão no R2.' });
+    } catch (e) { setMig({ running: false, msg: e.message, err: true }); }
+  };
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
   return (
@@ -31,6 +41,12 @@ export default function SettingsPage({ session }) {
         <section className="card-box">
           <h3>Leitura (padrão)</h3>
           <ReaderSettingsBody settings={settings} set={set} direction={settings.direction} />
+        </section>
+        <section className="card-box">
+          <h3>Onde ficam as HQs</h3>
+          <p className="muted">{r2 === null ? 'Verificando…' : r2 ? 'Cloudflare R2 (10 GB grátis). Capas, progresso e balões ficam no Supabase.' : 'Storage do Supabase (1 GB no plano grátis). Configure o Cloudflare R2 para ter 10 GB.'}</p>
+          {r2 && <button className="btn block" disabled={mig?.running} onClick={runMigration}>{mig?.running ? `Movendo ${mig.done + 1}/${mig.total}…` : 'Mover HQs antigas para o R2'}</button>}
+          {mig?.msg && <p className={mig.err ? 'err' : 'ok'}>{mig.msg}</p>}
         </section>
         <section className="card-box">
           <h3>Armazenamento no aparelho</h3>

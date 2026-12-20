@@ -24,7 +24,7 @@ Leitor de HQs em PWA para instalar no iPhone, com estante e progresso salvos no 
 | PDF | `pdf.js` |
 | Balões | detector próprio em `src/workers/bubbles.worker.js` (regiões claras fechadas com texto dentro + corte de quadros pelas calhas) |
 | Banco | Supabase: tabelas `comics` e `comic_bubbles` com RLS, bucket privado `comics` |
-| Upload | TUS (retomável); arquivos acima de 45 MB vão em partes, por causa do limite de 50 MB por arquivo do plano grátis |
+| Arquivos das HQs | Cloudflare R2 (10 GB grátis) via links assinados da Edge Function `supabase/functions/r2`; sem R2, caem no storage do Supabase (TUS, partes de 45 MB) |
 
 O esquema do banco está em [`supabase/schema.sql`](supabase/schema.sql).
 
@@ -49,3 +49,13 @@ No Supabase, em Authentication → URL Configuration, coloque a URL publicada em
 ## Instalar no iPhone
 
 Abra o endereço publicado no **Safari** → botão **Compartilhar** → **Adicionar à Tela de Início**.
+
+## Cloudflare R2
+
+1. Na Cloudflare, ative o R2 e crie o bucket `gibiteca`.
+2. No bucket, em Settings → CORS Policy, cole:
+   ```json
+   [{"AllowedOrigins":["https://viniciuslopes-dev1.github.io","http://localhost:5173"],"AllowedMethods":["GET","PUT"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]
+   ```
+3. Em R2 → Manage API tokens, crie um token "Object Read & Write" só para esse bucket.
+4. No Supabase, em Edge Functions → Secrets, crie `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (e `R2_BUCKET`, se o nome não for `gibiteca`).
