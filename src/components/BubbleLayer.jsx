@@ -3,7 +3,9 @@ import { bubbleMask } from '../lib/bubbleShape.js';
 
 // Mostra o balão atual ampliado, saindo do lugar dele na página,
 // recortado no formato do próprio balão (sem moldura).
-export default function BubbleLayer({ src, rect, box, index, total, zoom, dim, showCount = true }) {
+// boxes: um balão, ou vários (fala encadeada em balões colados) mostrados juntos.
+export default function BubbleLayer({ src, rect, boxes, index, total, zoom, dim, showCount = true }) {
+  const box = unionBox(boxes);
   // folga ao redor do balão: precisa de um pouco de fundo para achar o contorno
   const pad = Math.max(0.01, Math.max(box.w, box.h) * 0.06);
   const bx = Math.max(0, box.x - pad), by = Math.max(0, box.y - pad);
@@ -29,7 +31,7 @@ export default function BubbleLayer({ src, rect, box, index, total, zoom, dim, s
 
   useEffect(() => {
     let alive = true;
-    bubbleMask(src, { x: bx, y: by, w: bw, h: bh }, box).then((m) => alive && setMask(m));
+    bubbleMask(src, { x: bx, y: by, w: bw, h: bh }, boxes).then((m) => alive && setMask(m));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src, box.x, box.y, box.w, box.h]);
@@ -73,4 +75,10 @@ export default function BubbleLayer({ src, rect, box, index, total, zoom, dim, s
       {showCount && <div className="bubble-count">{index + 1} / {total}</div>}
     </div>
   );
+}
+
+function unionBox(list) {
+  const x0 = Math.min(...list.map((b) => b.x)), y0 = Math.min(...list.map((b) => b.y));
+  const x1 = Math.max(...list.map((b) => b.x + b.w)), y1 = Math.max(...list.map((b) => b.y + b.h));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }

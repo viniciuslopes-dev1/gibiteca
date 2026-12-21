@@ -24,17 +24,19 @@ function loadImage(src) {
   return imgCache.get(src);
 }
 
-// area: {x,y,w,h} normalizada (a área ampliada); box: o balão detectado dentro dela
+// area: {x,y,w,h} normalizada (a área ampliada); box: o balão detectado dentro
+// dela, ou uma lista de balões (fala encadeada: a máscara junta todos)
 export function bubbleMask(src, area, box) {
-  const key = `${src}|${area.x},${area.y},${area.w},${area.h}`;
+  const boxes = Array.isArray(box) ? box : [box];
+  const key = `${src}|${area.x},${area.y},${area.w},${area.h}|${boxes.length}`;
   if (!cache.has(key)) {
-    cache.set(key, loadImage(src).then((im) => buildMask(im, area, box)).catch(() => null));
+    cache.set(key, loadImage(src).then((im) => buildMask(im, area, boxes)).catch(() => null));
     if (cache.size > 40) cache.delete(cache.keys().next().value);
   }
   return cache.get(key);
 }
 
-function buildMask(im, area, box) {
+function buildMask(im, area, boxes) {
   const iw = im.naturalWidth, ih = im.naturalHeight;
   const sx = area.x * iw, sy = area.y * ih, sw = area.w * iw, sh = area.h * ih;
   const k = Math.min(1, 520 / Math.max(sw, sh));
@@ -44,9 +46,15 @@ function buildMask(im, area, box) {
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(im, sx, sy, sw, sh, 0, 0, W, H);
   const px = ctx.getImageData(0, 0, W, H).data;
-  const mask = shapeFromPixels(px, W, H, {
-    x: (box.x - area.x) / area.w, y: (box.y - area.y) / area.h, w: box.w / area.w, h: box.h / area.h,
-  });
+  let mask = null;
+  for (const box of boxes) {
+    const m = shapeFromPixels(px, W, H, {
+      x: (box.x - area.x) / area.w, y: (box.y - area.y) / area.h, w: box.w / area.w, h: box.h / area.h,
+    });
+    if (!m) return null; // um deles sem formato: retângulo arredondado em volta de todos
+    if (!mask) mask = m;
+    else for (let i = 0; i < m.length; i++) if (m[i] > mask[i]) mask[i] = m[i];
+  }
   if (!mask) return null;
   const out = ctx.createImageData(W, H);
   for (let i = 0; i < W * H; i++) { out.data[i * 4 + 3] = mask[i]; }

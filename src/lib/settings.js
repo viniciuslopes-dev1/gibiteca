@@ -23,6 +23,7 @@ export const DEFAULT_READER = {
   bubbleZoom: 2.2,
   bubbleShowPageFirst: true,
   bubbleDim: 0.72,
+  bubbleTogether: true,   // balões colados da mesma fala aparecem juntos
 };
 
 function load() {

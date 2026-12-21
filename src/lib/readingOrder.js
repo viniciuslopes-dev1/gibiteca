@@ -27,19 +27,44 @@ export function orderBoxes(boxes, panels, rtl) {
     sortReading(g, rtl);
     result.push(...g);
   });
-  return result;
+  return keepChainsTogether(result);
+}
+
+// Balões da mesma fala (mesmo b.g) ficam em sequência, a partir do primeiro deles.
+export function keepChainsTogether(list) {
+  if (!list.some((b) => b.g != null)) return list;
+  const out = [], done = new Set();
+  for (const b of list) {
+    if (done.has(b)) continue;
+    if (b.g == null) { out.push(b); continue; }
+    for (const c of list) if (c.g === b.g && !done.has(c)) { out.push(c); done.add(c); }
+  }
+  return out;
+}
+
+// Passos do modo balão: cada passo é um balão, ou uma fala encadeada inteira.
+export function bubbleSteps(boxes, together = true) {
+  const steps = [];
+  boxes.forEach((b, i) => {
+    const last = steps[steps.length - 1];
+    if (together && b.g != null && last && boxes[last[0]].g === b.g) last.push(i);
+    else steps.push([i]);
+  });
+  return steps;
 }
 
 function sortReading(items, rtl) {
   items.sort((a, b) => a.y - b.y);
   const rows = [];
   for (const it of items) {
+    // mesma "linha" só se os topos estão perto: um balão bem mais alto que o
+    // outro vem antes, mesmo estando à direita (leitura em Z das HQs)
     const row = rows.find((r) => {
       const top = Math.max(r.y0, it.y), bot = Math.min(r.y1, it.y + it.h);
-      return bot - top > Math.min(r.y1 - r.y0, it.h) * 0.4;
+      return bot - top > Math.min(r.y1 - r.y0, it.h) * 0.4 && Math.abs(it.y - r.top) < Math.min(r.h, it.h) * 0.6;
     });
     if (row) { row.items.push(it); row.y0 = Math.min(row.y0, it.y); row.y1 = Math.max(row.y1, it.y + it.h); }
-    else rows.push({ y0: it.y, y1: it.y + it.h, items: [it] });
+    else rows.push({ y0: it.y, y1: it.y + it.h, top: it.y, h: it.h, items: [it] });
   }
   rows.sort((a, b) => a.y0 - b.y0);
   items.length = 0;

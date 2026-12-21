@@ -3,6 +3,7 @@ import { getComic, updateComic, downloadComic, listComics } from '../lib/library
 import { getCachedFile, getMisc, setMisc } from '../lib/cache.js';
 import { openBook } from '../lib/formats.js';
 import { getBubbles } from '../lib/bubbles.js';
+import { bubbleSteps } from '../lib/readingOrder.js';
 import { useReaderSettings } from '../lib/settings.js';
 import { neighbors } from '../lib/neighbors.js';
 import { comicPlace } from '../lib/order.js';
@@ -182,7 +183,9 @@ export default function Reader({ comicId }) {
 
   // ---------- balões ----------
   const [bubbles, setBubbles] = useState(null); // {page, boxes, panels} | null
-  const [bIdx, setBIdx] = useState(-1);
+  const [bIdx, setBIdx] = useState(-1); // índice do passo (um balão ou uma fala encadeada)
+  const together = settings.bubbleTogether;
+  const steps = useMemo(() => (bubbles ? bubbleSteps(bubbles.boxes, together) : []), [bubbles, together]);
   const [bubbleBusy, setBubbleBusy] = useState(false);
   const [peek, setPeek] = useState(null); // balão ampliado por toque, fora do modo balão
   const wantBubbles = bubbleOn || (settings.tapBubbleZoom && mode === 'paged');
@@ -200,7 +203,8 @@ export default function Reader({ comicId }) {
         if (!alive) return;
         setBubbles({ page, ...r });
         const first = settings.bubbleShowPageFirst ? -1 : 0;
-        setBIdx(enterFromEnd.current ? r.boxes.length - 1 : Math.min(first, r.boxes.length - 1));
+        const ns = bubbleSteps(r.boxes, together).length;
+        setBIdx(enterFromEnd.current ? ns - 1 : Math.min(first, ns - 1));
         enterFromEnd.current = false;
       })
       .catch(() => alive && setBubbles({ page, boxes: [], panels: [] }))
@@ -208,11 +212,11 @@ export default function Reader({ comicId }) {
     // adianta a próxima página
     if (bubbleOn && page + 1 < count) setTimeout(() => getBubbles(comic.id, page + 1, () => book.getPageBlob(page + 1), rtl).catch(() => {}), 400);
     return () => { alive = false; };
-  }, [wantBubbles, bubbleOn, book, comic, page, rtl, count, settings.bubbleShowPageFirst]);
+  }, [wantBubbles, bubbleOn, book, comic, page, rtl, count, settings.bubbleShowPageFirst, together]);
 
   const bubbleStep = useCallback((dir) => {
     if (bubbleBusy || !bubbles) return;
-    const n = bubbles.boxes.length;
+    const n = steps.length;
     const min = settings.bubbleShowPageFirst ? -1 : 0;
     if (dir > 0) {
       if (bIdx < n - 1) setBIdx(bIdx + 1);
@@ -221,7 +225,7 @@ export default function Reader({ comicId }) {
       if (bIdx > min && n) setBIdx(bIdx - 1);
       else turn(-1, true);
     }
-  }, [bubbleBusy, bubbles, bIdx, settings.bubbleShowPageFirst, turn]);
+  }, [bubbleBusy, bubbles, steps, bIdx, settings.bubbleShowPageFirst, turn]);
 
   // ---------- gestos ----------
   const g = useRef({ pointers: new Map() });
@@ -455,7 +459,7 @@ export default function Reader({ comicId }) {
     );
   }
 
-  const showBubble = bubbleOn && bubbles?.page === page && bIdx >= 0 && bubbles.boxes[bIdx] && imgRect && drag === 0 && !anim && !curl;
+  const showBubble = bubbleOn && bubbles?.page === page && bIdx >= 0 && steps[bIdx] && imgRect && drag === 0 && !anim && !curl;
   const showPeek = !bubbleOn && peek != null && bubbles?.page === page && bubbles.boxes[peek] && imgRect && drag === 0 && !anim && !curl;
 
   return (
@@ -507,9 +511,9 @@ export default function Reader({ comicId }) {
           key={`${page}:${bIdx}`}
           src={urls[page]}
           rect={imgRect}
-          box={bubbles.boxes[bIdx]}
+          boxes={steps[bIdx].map((i) => bubbles.boxes[i])}
           index={bIdx}
-          total={bubbles.boxes.length}
+          total={steps.length}
           zoom={settings.bubbleZoom}
           dim={settings.bubbleDim}
         />
@@ -519,7 +523,7 @@ export default function Reader({ comicId }) {
           key={`peek:${page}:${peek}`}
           src={urls[page]}
           rect={imgRect}
-          box={bubbles.boxes[peek]}
+          boxes={(steps.find((st) => st.includes(peek)) || [peek]).map((i) => bubbles.boxes[i])}
           zoom={settings.bubbleZoom}
           dim={settings.bubbleDim * 0.85}
           showCount={false}
