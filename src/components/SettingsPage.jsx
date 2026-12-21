@@ -51,7 +51,7 @@ export default function SettingsPage({ session }) {
         <section className="card-box">
           <h3>Armazenamento no aparelho</h3>
           <p className="muted">{nCached} HQ(s) guardadas para ler offline{est ? ` · ${formatBytes(est.usage)} usados` : ''}.</p>
-          <button className="btn block" onClick={async () => { if (confirm('Apagar as HQs guardadas neste aparelho? Elas continuam no Supabase.')) { await clearFileCache(); refresh(); } }}>Limpar HQs offline</button>
+          <button className="btn block" onClick={async () => { if (confirm('Apagar as HQs baixadas neste aparelho? Elas continuam na sua estante e podem ser baixadas de novo.')) { await clearFileCache(); refresh(); } }}>Limpar HQs offline</button>
         </section>
         <section className="card-box">
           <h3>Conta</h3>

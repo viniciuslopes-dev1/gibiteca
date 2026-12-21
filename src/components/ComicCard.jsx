@@ -25,7 +25,7 @@ export default function ComicCard({ comic, cover, offline, compact, onMenu, posi
       >
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="cover-fallback">{comic.title}</span>}
         {position != null && <span className="badge pos">{position}º</span>}
-        {!started && !comic.finished && <span className="badge new">NOVA</span>}
+        {!started && !comic.finished && <span className="badge new">Nova</span>}
         {comic.finished && <span className="badge done" aria-label="Lida"><IconCheck size={12} sw={3.5} /></span>}
         {comic.favorite && <span className="fav"><IconStar filled size={16} /></span>}
         {offline && <span className="offline" title="Disponível offline"><IconDownload size={13} /></span>}
@@ -39,7 +39,7 @@ export default function ComicCard({ comic, cover, offline, compact, onMenu, posi
             {comic.finished ? 'Lida' : started ? `Pág. ${comic.current_page + 1} de ${comic.page_count}` : `${comic.page_count || '?'} páginas`}
           </div>
         </div>
-        <button className="icon-btn tiny" onClick={onMenu} aria-label="Opções"><IconMore size={18} /></button>
+        <button className="icon-btn tiny" onClick={onMenu} aria-label={`Opções de ${comic.title}`}><IconMore size={18} /></button>
       </div>
     </div>
   );

@@ -18,6 +18,7 @@ import TapGuide from './TapGuide.jsx';
 
 const KEEP = 5; // páginas mantidas em memória ao redor da atual
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export default function Reader({ comicId }) {
   const [settings, setSettings] = useReaderSettings();
@@ -154,7 +155,7 @@ export default function Reader({ comicId }) {
     if (target < 0) return;
     enterFromEnd.current = fromEnd;
     setZoom({ s: 1, x: 0, y: 0 });
-    if (settings.animation === 'curl' && mode === 'paged' && urls[page] && urls[target]) {
+    if (settings.animation === 'curl' && mode === 'paged' && urls[page] && urls[target] && !reducedMotion()) {
       turning.current = true;
       const c = delta > 0 ? { fold: page, under: target, p: 0 } : { fold: target, under: page, p: 1 };
       setCurl(c);
@@ -248,9 +249,9 @@ export default function Reader({ comicId }) {
 
     if (L.ui) { setUi(false); return; } // com menus abertos, o toque só fecha os menus
     if (L.peek != null) { setPeek(null); return; } // balão ampliado: o toque fecha
+    // a faixa de cima (no meio) sempre abre os menus, mesmo em cima de um balão
+    if (zone === 'center' && y < stageRef.current.clientHeight * 0.15) { setUi(true); return; }
     if (L.bubbleOn) {
-      // no modo balão, os menus abrem tocando na faixa de cima (ou segurando o dedo)
-      if (zone === 'center' && y < stageRef.current.clientHeight * 0.15) { setUi(true); return; }
       L.bubbleStep(zone !== 'center' && !forward ? -1 : 1);
       return;
     }
