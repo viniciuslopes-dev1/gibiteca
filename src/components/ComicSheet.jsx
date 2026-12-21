@@ -7,7 +7,7 @@ import { IconClose, IconStar, IconTrash, IconCheck, IconBook, IconDownload, Icon
 
 export default function ComicSheet({ comic, cover, offline, onClose, onChanged, onOfflineChange }) {
   const [edit, setEdit] = useState(false);
-  const [form, setForm] = useState({ title: comic.title, series: comic.series || '', issue: comic.issue || '', year: comic.year || '' });
+  const [form, setForm] = useState({ title: comic.title, series: comic.series || '', issue: comic.issue || '', year: comic.year || '', collection: comic.collection || '', arc: comic.arc || '', reading_order: comic.reading_order ?? '' });
   const [busy, setBusy] = useState(null);
   const [err, setErr] = useState(null);
 
@@ -25,6 +25,7 @@ export default function ComicSheet({ comic, cover, offline, onClose, onChanged, 
           <div className="detail-cover">{cover ? <img src={cover} alt="" /> : null}</div>
           <div className="detail-info">
             <h2>{comic.title}</h2>
+            {comic.collection && <div className="card-place">{comic.collection}{comic.arc ? ` › ${comic.arc}` : ''}{comic.reading_order ? ` · ${comic.reading_order}º` : ''}</div>}
             {comic.series && <div className="muted">{comic.series}{comic.issue ? ` · #${comic.issue}` : ''}{comic.year ? ` · ${comic.year}` : ''}</div>}
             <div className="muted small">{comic.format.toUpperCase()} · {comic.page_count} páginas · {formatBytes(comic.file_size)}</div>
             <div className="muted small">{comic.finished ? 'Lida' : comic.current_page > 0 ? `Parou na página ${comic.current_page + 1}` : 'Não lida'}</div>
@@ -33,12 +34,18 @@ export default function ComicSheet({ comic, cover, offline, onClose, onChanged, 
         </div>
 
         {edit ? (
-          <form className="edit-form" onSubmit={(e) => { e.preventDefault(); patch({ title: form.title.trim() || comic.title, series: form.series.trim() || null, issue: form.issue.trim() || null, year: form.year ? Number(form.year) : null }).then(() => setEdit(false)); }}>
+          <form className="edit-form" onSubmit={(e) => { e.preventDefault(); patch({ title: form.title.trim() || comic.title, series: form.series.trim() || null, issue: form.issue.trim() || null, year: form.year ? Number(form.year) : null, collection: form.collection.trim() || null, arc: form.arc.trim() || null, reading_order: form.reading_order === '' ? null : Number(form.reading_order) }).then(() => setEdit(false)); }}>
             <label>Título<input className="field" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
             <div className="row2">
               <label>Série<input className="field" value={form.series} onChange={(e) => setForm({ ...form, series: e.target.value })} /></label>
               <label>Número<input className="field" value={form.issue} onChange={(e) => setForm({ ...form, issue: e.target.value })} /></label>
               <label>Ano<input className="field" inputMode="numeric" value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value.replace(/\D/g, '').slice(0, 4) })} /></label>
+            </div>
+            <label>Coleção (pasta)<input className="field" placeholder="ex.: Guerras Secretas" value={form.collection} onChange={(e) => setForm({ ...form, collection: e.target.value })} /></label>
+            <div className="row2">
+              <label>Fase (subpasta)<input className="field" value={form.arc} onChange={(e) => setForm({ ...form, arc: e.target.value })} /></label>
+              <label>Ordem<input className="field" inputMode="numeric" value={form.reading_order} onChange={(e) => setForm({ ...form, reading_order: e.target.value.replace(/\D/g, '') })} /></label>
+              <span />
             </div>
             <div className="row-btns">
               <button type="button" className="btn" onClick={() => setEdit(false)}>Cancelar</button>

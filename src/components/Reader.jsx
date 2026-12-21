@@ -5,6 +5,7 @@ import { openBook } from '../lib/formats.js';
 import { getBubbles } from '../lib/bubbles.js';
 import { useReaderSettings } from '../lib/settings.js';
 import { naturalCompare } from '../lib/natural.js';
+import { byReadingOrder } from '../lib/order.js';
 import { go } from '../App.jsx';
 import ReaderSettings from './ReaderSettings.jsx';
 import BubbleLayer from './BubbleLayer.jsx';
@@ -112,11 +113,17 @@ export default function Reader({ comicId }) {
 
   const finishBook = useCallback(async () => {
     setEnd({ next: null });
-    if (!comic?.series) return;
     try {
-      const all = (await listComics()).filter((c) => c.series === comic.series && c.id !== comic.id);
-      const sorted = [...all, comic].sort((a, b) => naturalCompare(a.issue || a.title, b.issue || b.title));
-      const next = sorted[sorted.findIndex((c) => c.id === comic.id) + 1];
+      const all = await listComics();
+      let next = null;
+      if (comic?.collection) {
+        // próxima na ordem de leitura da coleção (atravessa as fases)
+        const list = all.filter((c) => c.collection === comic.collection).sort(byReadingOrder);
+        next = list[list.findIndex((c) => c.id === comic.id) + 1];
+      } else if (comic?.series) {
+        const list = all.filter((c) => c.series === comic.series && !c.collection).sort((a, b) => naturalCompare(a.issue || a.title, b.issue || b.title));
+        next = list[list.findIndex((c) => c.id === comic.id) + 1];
+      }
       setEnd({ next: next || null });
     } catch { /* offline */ }
   }, [comic]);

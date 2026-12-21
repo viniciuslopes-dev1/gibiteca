@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { go } from '../App.jsx';
 import { IconStar, IconMore, IconDownload } from './icons.jsx';
 
-export default function ComicCard({ comic, cover, offline, compact, onMenu }) {
+export default function ComicCard({ comic, cover, offline, compact, onMenu, position, showPlace }) {
   const pct = comic.page_count ? Math.round(((comic.current_page + 1) / comic.page_count) * 100) : 0;
   const started = comic.current_page > 0 || comic.last_read_at;
   const pressTimer = useRef(null);
@@ -24,7 +24,7 @@ export default function ComicCard({ comic, cover, offline, compact, onMenu }) {
         aria-label={`Ler ${comic.title}`}
       >
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="cover-fallback">{comic.title}</span>}
-        <span className="badge">{comic.format.toUpperCase()}</span>
+        {position != null ? <span className="badge pos">{position}º</span> : <span className="badge">{comic.format.toUpperCase()}</span>}
         {!started && !comic.finished && <span className="badge new">NOVA</span>}
         {comic.finished && <span className="badge done">LIDA</span>}
         {comic.favorite && <span className="fav"><IconStar filled size={16} /></span>}
@@ -34,6 +34,7 @@ export default function ComicCard({ comic, cover, offline, compact, onMenu }) {
       <div className="card-meta">
         <div className="card-text">
           <div className="card-title">{comic.title}</div>
+          {showPlace && comic.collection && <div className="card-place">{comic.arc || comic.collection}</div>}
           <div className="card-sub">
             {comic.finished ? 'Lida' : started ? `Pág. ${comic.current_page + 1} de ${comic.page_count}` : `${comic.page_count || '?'} páginas`}
           </div>

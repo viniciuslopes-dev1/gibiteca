@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useCallback } from 'react';
 import { listComics, coverUrls } from '../lib/library.js';
 import { cachedIds } from '../lib/cache.js';
 import { naturalCompare } from '../lib/natural.js';
+import { byReadingOrder, comicLabel } from '../lib/order.js';
 import { go } from '../App.jsx';
 import ComicCard from './ComicCard.jsx';
 import UploadSheet from './UploadSheet.jsx';
@@ -9,14 +10,15 @@ import ComicSheet from './ComicSheet.jsx';
 import { IconPlus, IconSearch, IconGear, IconBack, IconBook } from './icons.jsx';
 
 const FILTERS = [
-  { id: 'all', label: 'Todas' },
-  { id: 'series', label: 'Séries' },
+  { id: 'all', label: 'Estante' },
   { id: 'reading', label: 'Lendo' },
   { id: 'unread', label: 'Não lidas' },
   { id: 'done', label: 'Lidas' },
   { id: 'fav', label: 'Favoritas' },
+  { id: 'series', label: 'Por série' },
 ];
 const SORTS = { recent: 'Recentes', title: 'Título', series: 'Série e número', last: 'Lidas por último' };
+const enc = encodeURIComponent;
 
 export default function Library({ route }) {
   const [comics, setComics] = useState(null);
@@ -28,8 +30,13 @@ export default function Library({ route }) {
   const [sort, setSort] = useState(() => localStorage.getItem('lib.sort') || 'recent');
   const [showUpload, setShowUpload] = useState(false);
   const [sheet, setSheet] = useState(null);
-  const seriesRoute = route.match(/^\/series\/(.+)$/);
-  const openSeries = seriesRoute ? decodeURIComponent(seriesRoute[1]) : null;
+
+  // rotas: /c/<coleção>, /c/<coleção>/<fase>, /series/<série>
+  const parts = route.split('/').filter(Boolean).map(decodeURIComponent);
+  const view = parts[0] === 'c' ? (parts.length >= 3 ? 'arc' : 'collection') : parts[0] === 'series' ? 'series' : 'home';
+  const colName = view === 'collection' || view === 'arc' ? parts[1] : null;
+  const arcName = view === 'arc' ? parts[2] : null;
+  const seriesName = view === 'series' ? parts[1] : null;
 
   const load = useCallback(async () => {
     try {
@@ -43,18 +50,49 @@ export default function Library({ route }) {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { sessionStorage.setItem('lib.filter', filter); }, [filter]);
   useEffect(() => { localStorage.setItem('lib.sort', sort); }, [sort]);
+  useEffect(() => { window.scrollTo(0, 0); }, [route]);
 
   const onChanged = (c, removed) => {
     setComics((list) => removed ? list.filter((x) => x.id !== c.id) : list.map((x) => (x.id === c.id ? c : x)));
     if (removed) setSheet(null); else setSheet((s) => (s ? c : s));
   };
 
-  const sorted = useMemo(() => {
-    if (!comics) return [];
+  const all = comics || [];
+  const cardProps = (c, extra = {}) => ({ key: c.id, comic: c, cover: covers[c.id], offline: offline.has(c.id), onMenu: () => setSheet(c), ...extra });
+
+  // ---------- coleções e fases ----------
+  const collections = useMemo(() => {
+    const m = new Map();
+    for (const c of all) {
+      if (!c.collection) continue;
+      if (!m.has(c.collection)) m.set(c.collection, []);
+      m.get(c.collection).push(c);
+    }
+    return [...m.entries()].map(([name, items]) => ({ name, items: items.sort(byReadingOrder) })).sort((a, b) => naturalCompare(a.name, b.name));
+  }, [all]);
+
+  const arcsOf = (items) => {
+    const m = new Map();
+    for (const c of items) {
+      const k = c.arc || 'Outras';
+      if (!m.has(k)) m.set(k, { name: k, order: c.arc_order ?? 1e9, items: [] });
+      m.get(k).items.push(c);
+    }
+    return [...m.values()].sort((a, b) => a.order - b.order || naturalCompare(a.name, b.name));
+  };
+
+  const loose = useMemo(() => all.filter((c) => !c.collection), [all]);
+
+  const continueReading = useMemo(() => all
+    .filter((c) => c.last_read_at && !c.finished)
+    .sort((a, b) => b.last_read_at.localeCompare(a.last_read_at))
+    .slice(0, 12), [all]);
+
+  // ---------- listas planas (filtros e busca) ----------
+  const flat = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let l = comics.filter((c) => !q || [c.title, c.series].some((t) => t?.toLowerCase().includes(q)));
-    if (openSeries) l = l.filter((c) => (c.series || c.title) === openSeries);
-    else if (filter === 'reading') l = l.filter((c) => c.current_page > 0 && !c.finished);
+    let l = all.filter((c) => !q || [c.title, c.series, c.collection, c.arc].some((t) => t?.toLowerCase().includes(q)));
+    if (filter === 'reading') l = l.filter((c) => c.current_page > 0 && !c.finished);
     else if (filter === 'unread') l = l.filter((c) => !c.current_page && !c.finished);
     else if (filter === 'done') l = l.filter((c) => c.finished);
     else if (filter === 'fav') l = l.filter((c) => c.favorite);
@@ -63,18 +101,13 @@ export default function Library({ route }) {
       title: (a, b) => naturalCompare(a.title, b.title),
       series: (a, b) => naturalCompare(a.series || a.title, b.series || b.title) || naturalCompare(a.issue || '', b.issue || ''),
       last: (a, b) => (b.last_read_at || '').localeCompare(a.last_read_at || ''),
-    }[openSeries ? 'series' : sort];
+    }[sort];
     return [...l].sort(by);
-  }, [comics, query, filter, sort, openSeries]);
-
-  const continueReading = useMemo(() => (comics || [])
-    .filter((c) => c.last_read_at && !c.finished)
-    .sort((a, b) => b.last_read_at.localeCompare(a.last_read_at))
-    .slice(0, 12), [comics]);
+  }, [all, query, filter, sort]);
 
   const seriesGroups = useMemo(() => {
     const m = new Map();
-    for (const c of sorted) {
+    for (const c of all) {
       const k = c.series || c.title;
       if (!m.has(k)) m.set(k, []);
       m.get(k).push(c);
@@ -82,27 +115,90 @@ export default function Library({ route }) {
     return [...m.entries()]
       .map(([name, items]) => ({ name, items: items.sort((a, b) => naturalCompare(a.issue || '', b.issue || '')) }))
       .sort((a, b) => naturalCompare(a.name, b.name));
-  }, [sorted]);
+  }, [all]);
 
-  const showSeries = filter === 'series' && !openSeries;
+  // ---------- cabeçalho ----------
+  const back = view === 'arc' ? '/c/' + enc(colName) : '/';
+  const heading = view === 'arc' ? arcName : view === 'collection' ? colName : view === 'series' ? seriesName : null;
 
-  return (
-    <div className="library">
-      <header className="topbar">
-        {openSeries ? (
-          <button className="icon-btn" onClick={() => go('/')} aria-label="Voltar"><IconBack /></button>
-        ) : <div className="brand"><img src="icons/icon-192.png" alt="" /><span>Gibiteca</span></div>}
-        {openSeries && <h2 className="topbar-title">{openSeries}</h2>}
-        <div className="spacer" />
-        <button className="icon-btn" onClick={() => go('/settings')} aria-label="Configurações"><IconGear /></button>
-        <button className="btn primary small" onClick={() => setShowUpload(true)}><IconPlus size={18} /> Adicionar</button>
-      </header>
+  const header = (
+    <header className="topbar">
+      {view !== 'home' ? (
+        <button className="icon-btn" onClick={() => go(back)} aria-label="Voltar"><IconBack /></button>
+      ) : <div className="brand"><img src="icons/icon-192.png" alt="" /><span>Gibiteca</span></div>}
+      {heading && (
+        <div className="topbar-heading">
+          {view === 'arc' && <small>{colName}</small>}
+          <h2 className="topbar-title">{heading}</h2>
+        </div>
+      )}
+      <div className="spacer" />
+      {view === 'home' && <button className="icon-btn" onClick={() => go('/settings')} aria-label="Configurações"><IconGear /></button>}
+      {view === 'home' && <button className="btn primary small" onClick={() => setShowUpload(true)}><IconPlus size={18} /> Adicionar</button>}
+    </header>
+  );
 
-      {!openSeries && (
+  let body;
+  if (comics === null) {
+    body = <div className="grid">{Array.from({ length: 9 }, (_, i) => <div key={i} className="card skeleton"><div className="cover" /></div>)}</div>;
+  } else if (comics.length === 0) {
+    body = (
+      <div className="empty">
+        <IconBook size={56} />
+        <h2>Sua estante está vazia</h2>
+        <p className="muted">Adicione HQs em CBZ, CBR, CB7, CBT ou PDF. A capa e as páginas são lidas automaticamente.</p>
+        <button className="btn primary" onClick={() => setShowUpload(true)}><IconPlus size={18} /> Adicionar HQs</button>
+      </div>
+    );
+  } else if (view === 'collection') {
+    const col = collections.find((c) => c.name === colName);
+    const items = col?.items || [];
+    const arcs = arcsOf(items);
+    const next = items.find((c) => !c.finished);
+    body = (
+      <>
+        <CollectionHero items={items} covers={covers} next={next} />
+        <section>
+          <div className="section-head"><h3>Fases</h3><span className="muted small">{arcs.length} fases · {items.length} HQs</span></div>
+          <div className="folder-list">
+            {arcs.map((a, i) => (
+              <FolderRow key={a.name} index={i + 1} name={a.name} items={a.items} covers={covers}
+                onOpen={() => go('/c/' + enc(colName) + '/' + enc(a.name))} />
+            ))}
+          </div>
+        </section>
+      </>
+    );
+  } else if (view === 'arc') {
+    const items = (collections.find((c) => c.name === colName)?.items || []).filter((c) => (c.arc || 'Outras') === arcName);
+    const next = items.find((c) => !c.finished);
+    body = (
+      <section>
+        <div className="section-head">
+          <h3>{items.length} HQs na ordem de leitura</h3>
+          {next && <button className="btn primary small" onClick={() => go('/read/' + next.id)}>{next.current_page > 0 ? 'Continuar' : 'Ler'}</button>}
+        </div>
+        <div className="grid">
+          {items.map((c, i) => <ComicCard {...cardProps(c, { position: i + 1 })} />)}
+        </div>
+      </section>
+    );
+  } else if (view === 'series') {
+    const items = all.filter((c) => (c.series || c.title) === seriesName).sort((a, b) => naturalCompare(a.issue || '', b.issue || ''));
+    body = (
+      <section>
+        <div className="section-head"><h3>{items.length} edições</h3></div>
+        <div className="grid">{items.map((c) => <ComicCard {...cardProps(c)} />)}</div>
+      </section>
+    );
+  } else {
+    const showHome = filter === 'all' && !query.trim();
+    body = (
+      <>
         <div className="lib-controls">
           <label className="search">
             <IconSearch size={18} />
-            <input placeholder="Buscar título ou série" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input placeholder="Buscar título, série ou coleção" value={query} onChange={(e) => setQuery(e.target.value)} />
           </label>
           <div className="chips">
             {FILTERS.map((f) => (
@@ -110,70 +206,114 @@ export default function Library({ route }) {
             ))}
           </div>
         </div>
-      )}
 
-      {error && <div className="banner err">Não consegui carregar a estante: {error}</div>}
-
-      {comics === null ? (
-        <div className="grid">{Array.from({ length: 8 }, (_, i) => <div key={i} className="card skeleton"><div className="cover" /></div>)}</div>
-      ) : comics.length === 0 ? (
-        <div className="empty">
-          <IconBook size={56} />
-          <h2>Sua estante está vazia</h2>
-          <p className="muted">Adicione HQs em CBZ, CBR, CB7, CBT ou PDF. A capa e as páginas são lidas automaticamente.</p>
-          <button className="btn primary" onClick={() => setShowUpload(true)}><IconPlus size={18} /> Adicionar HQs</button>
-        </div>
-      ) : (
-        <>
-          {!openSeries && filter === 'all' && !query && continueReading.length > 0 && (
-            <section className="shelf">
-              <h3>Continuar lendo</h3>
-              <div className="shelf-row">
-                {continueReading.map((c) => <ComicCard key={c.id} comic={c} cover={covers[c.id]} offline={offline.has(c.id)} compact onMenu={() => setSheet(c)} />)}
-              </div>
-            </section>
-          )}
-
-          {showSeries ? (
-            <div className="grid">
-              {seriesGroups.map((g) => (
-                <button key={g.name} className="card series-card" onClick={() => go('/series/' + encodeURIComponent(g.name))}>
-                  <div className="stack">
-                    {g.items.slice(0, 3).reverse().map((c, i, arr) => (
-                      <div key={c.id} className="cover" style={{ '--i': arr.length - 1 - i }}>
-                        {covers[c.id] ? <img src={covers[c.id]} alt="" loading="lazy" /> : <span>{c.title}</span>}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="card-meta">
-                    <div className="card-title">{g.name}</div>
-                    <div className="card-sub">{g.items.length} {g.items.length === 1 ? 'edição' : 'edições'} · {g.items.filter((c) => c.finished).length} lidas</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <section>
-              <div className="section-head">
-                <h3>{openSeries ? `${sorted.length} edições` : filter === 'all' ? 'Todas as HQs' : FILTERS.find((f) => f.id === filter)?.label}</h3>
-                {!openSeries && (
-                  <select className="sort" value={sort} onChange={(e) => setSort(e.target.value)}>
-                    {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </select>
-                )}
-              </div>
-              {sorted.length === 0 ? <p className="muted pad">Nada por aqui.</p> : (
-                <div className="grid">
-                  {sorted.map((c) => <ComicCard key={c.id} comic={c} cover={covers[c.id]} offline={offline.has(c.id)} onMenu={() => setSheet(c)} />)}
+        {showHome ? (
+          <>
+            {continueReading.length > 0 && (
+              <section className="shelf">
+                <h3>Continuar lendo</h3>
+                <div className="shelf-row">
+                  {continueReading.map((c) => <ComicCard {...cardProps(c, { compact: true })} />)}
                 </div>
-              )}
-            </section>
-          )}
-        </>
-      )}
+              </section>
+            )}
+            {collections.length > 0 && (
+              <section>
+                <div className="section-head"><h3>Coleções</h3></div>
+                <div className="folder-list">
+                  {collections.map((col) => (
+                    <FolderRow key={col.name} name={col.name} items={col.items} covers={covers} big
+                      sub={`${arcsOf(col.items).length} fases · ${col.items.length} HQs`}
+                      onOpen={() => go('/c/' + enc(col.name))} />
+                  ))}
+                </div>
+              </section>
+            )}
+            {loose.length > 0 && (
+              <section>
+                <div className="section-head"><h3>{collections.length ? 'Outras HQs' : 'Todas as HQs'}</h3></div>
+                <div className="grid">{[...loose].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((c) => <ComicCard {...cardProps(c)} />)}</div>
+              </section>
+            )}
+          </>
+        ) : filter === 'series' && !query.trim() ? (
+          <div className="folder-list">
+            {seriesGroups.map((g) => (
+              <FolderRow key={g.name} name={g.name} items={g.items} covers={covers}
+                sub={`${g.items.length} ${g.items.length === 1 ? 'edição' : 'edições'}`}
+                onOpen={() => go('/series/' + enc(g.name))} />
+            ))}
+          </div>
+        ) : (
+          <section>
+            <div className="section-head">
+              <h3>{query.trim() ? `${flat.length} resultado(s)` : FILTERS.find((f) => f.id === filter)?.label}</h3>
+              <select className="sort" value={sort} onChange={(e) => setSort(e.target.value)}>
+                {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </div>
+            {flat.length === 0 ? <p className="muted pad">Nada por aqui.</p> : (
+              <div className="grid">{flat.map((c) => <ComicCard {...cardProps(c, { showPlace: true })} />)}</div>
+            )}
+          </section>
+        )}
+      </>
+    );
+  }
 
+  return (
+    <div className="library">
+      {header}
+      {error && <div className="banner err">Não consegui carregar a estante: {error}</div>}
+      {body}
       {showUpload && <UploadSheet onClose={() => setShowUpload(false)} onUploaded={(c) => { setComics((l) => [c, ...(l || [])]); coverUrls([c]).then((u) => setCovers((o) => ({ ...o, ...u }))); setOffline((s) => new Set([...s, c.id])); }} />}
       {sheet && <ComicSheet comic={sheet} cover={covers[sheet.id]} offline={offline.has(sheet.id)} onClose={() => setSheet(null)} onChanged={onChanged} onOfflineChange={(id, on) => setOffline((s) => { const n = new Set(s); on ? n.add(id) : n.delete(id); return n; })} />}
+    </div>
+  );
+}
+
+// Linha de pasta: capas empilhadas, nome completo, contagem e progresso
+function FolderRow({ name, items, covers, onOpen, index, sub, big }) {
+  const read = items.filter((c) => c.finished).length;
+  const pct = items.length ? Math.round((read / items.length) * 100) : 0;
+  const preview = items.slice(0, 3);
+  return (
+    <button className={'folder' + (big ? ' big' : '')} onClick={onOpen}>
+      <div className="folder-covers">
+        {preview.map((c, i) => (
+          <div key={c.id} className="fc" style={{ '--i': i }}>
+            {covers[c.id] ? <img src={covers[c.id]} alt="" loading="lazy" /> : null}
+          </div>
+        ))}
+      </div>
+      <div className="folder-info">
+        {index != null && <span className="folder-index">Fase {index}</span>}
+        <div className="folder-name">{name}</div>
+        <div className="muted small">{sub || `${items.length} HQs`}{read ? ` · ${read} lidas` : ''}</div>
+        <div className="folder-bar"><i style={{ width: pct + '%' }} /></div>
+      </div>
+      <span className="folder-chev">›</span>
+    </button>
+  );
+}
+
+function CollectionHero({ items, covers, next }) {
+  const read = items.filter((c) => c.finished).length;
+  return (
+    <div className="hero">
+      <div className="hero-covers">
+        {items.slice(0, 5).map((c, i) => (
+          <div key={c.id} className="hc" style={{ '--i': i }}>{covers[c.id] ? <img src={covers[c.id]} alt="" /> : null}</div>
+        ))}
+      </div>
+      <div className="hero-info">
+        <div className="muted small">{read} de {items.length} lidas</div>
+        {next && (
+          <button className="btn primary block" onClick={() => go('/read/' + next.id)}>
+            {next.current_page > 0 ? 'Continuar: ' : 'Começar: '}{comicLabel(next)}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
