@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState, useCallback } from 'react';
 import { listComics, coverUrls } from '../lib/library.js';
 import { cachedIds } from '../lib/cache.js';
 import { naturalCompare } from '../lib/natural.js';
-import { byReadingOrder, comicLabel } from '../lib/order.js';
+import { byReadingOrder, comicLabel, comicPlace } from '../lib/order.js';
 import { go } from '../App.jsx';
 import ComicCard from './ComicCard.jsx';
 import UploadSheet from './UploadSheet.jsx';
 import ComicSheet from './ComicSheet.jsx';
-import { IconPlus, IconSearch, IconGear, IconBack, IconBook } from './icons.jsx';
+import { IconPlus, IconSearch, IconGear, IconBack, IconBook, IconMore } from './icons.jsx';
 
 const FILTERS = [
   { id: 'all', label: 'Estante' },
@@ -337,7 +337,7 @@ function CollectionHero({ name, items, arcs, covers, next }) {
 // Destaque do início: a HQ lida por último, com um botão grande para voltar a ela
 function ContinueHero({ comic, cover, onMenu }) {
   const pct = comic.page_count ? Math.round(((comic.current_page + 1) / comic.page_count) * 100) : 0;
-  const place = comic.collection ? [comic.collection, comic.arc].filter(Boolean).join(' › ') : comic.series || '';
+  const place = comicPlace(comic);
   return (
     <section className="continue">
       {cover && <div className="hero-bg" style={{ backgroundImage: `url(${cover})` }} />}
@@ -350,7 +350,10 @@ function ContinueHero({ comic, cover, onMenu }) {
         {place && <div className="continue-place">{place}</div>}
         <div className="continue-bar"><i style={{ width: pct + '%' }} /></div>
         <div className="muted small">Página {comic.current_page + 1} de {comic.page_count || '?'} · {pct}%</div>
-        <button className="btn primary small continue-btn" onClick={() => go('/read/' + comic.id)}>Continuar</button>
+        <div className="continue-actions">
+          <button className="btn primary small continue-btn" onClick={() => go('/read/' + comic.id)}>Continuar</button>
+          <button className="icon-btn" onClick={onMenu} aria-label="Opções"><IconMore /></button>
+        </div>
       </div>
     </section>
   );

@@ -5,6 +5,7 @@ import { openBook } from '../lib/formats.js';
 import { getBubbles } from '../lib/bubbles.js';
 import { useReaderSettings } from '../lib/settings.js';
 import { neighbors } from '../lib/neighbors.js';
+import { comicPlace } from '../lib/order.js';
 import { go } from '../App.jsx';
 import ReaderSettings from './ReaderSettings.jsx';
 import BubbleLayer from './BubbleLayer.jsx';
@@ -27,7 +28,7 @@ export default function Reader({ comicId }) {
   const [urls, setUrls] = useState({});
   const [ui, setUi] = useState(false); // tela cheia: menus só aparecem com um toque no meio
   const [panel, setPanel] = useState(null); // 'settings' | null
-  const [end, setEnd] = useState(null); // tela de fim
+  const [end, setEnd] = useState(false); // tela de fim
   const [editing, setEditing] = useState(false);
   const [showGuide, setShowGuide] = useState(false); // guia das áreas de toque
 
@@ -143,7 +144,7 @@ export default function Reader({ comicId }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [comicKey]);
 
-  const finishBook = useCallback(() => { setEnd({ next: nb.next }); }, [nb]);
+  const finishBook = useCallback(() => { setEnd(true); }, []);
 
   const turn = useCallback((delta, fromEnd = false) => {
     if (turning.current) return;
@@ -432,7 +433,7 @@ export default function Reader({ comicId }) {
   // ---------- render ----------
   const bg = { black: '#000', gray: '#1d1d22', white: '#f4f4f4' }[settings.background];
   const title = comic?.title || '';
-  const place = comic?.collection ? [comic.collection, comic.arc].filter(Boolean).join(' › ') : comic?.series && comic.series !== title ? comic.series : '';
+  const place = comic ? comicPlace(comic) : '';
   const light = Math.max(0.2, settings.brightness ?? 1);
 
   if (error) {
@@ -584,13 +585,13 @@ export default function Reader({ comicId }) {
       )}
 
       {end && (
-        <div className="end-screen" onClick={() => setEnd(null)}>
+        <div className="end-screen" onClick={() => setEnd(false)}>
           <div className="end-card" onClick={(e) => e.stopPropagation()}>
             <h2>Fim! 🎉</h2>
             <p className="muted">Você terminou <strong>{title}</strong>.</p>
-            {end.next && <button className="btn primary block" onClick={() => go('/read/' + end.next.id)}>Ler a próxima: {end.next.title}</button>}
+            {nb.next && <button className="btn primary block" onClick={() => go('/read/' + nb.next.id)}>Ler a próxima: {nb.next.title}</button>}
             <button className="btn block" onClick={() => go('/')}>Voltar para a estante</button>
-            <button className="btn ghost block" onClick={() => setEnd(null)}>Continuar aqui</button>
+            <button className="btn ghost block" onClick={() => setEnd(false)}>Continuar aqui</button>
           </div>
         </div>
       )}

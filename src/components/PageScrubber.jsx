@@ -12,11 +12,16 @@ export default function PageScrubber({ hidden, page, count, rtl, book, prev, nex
 
   useEffect(() => {
     if (scrub == null) { setThumb(null); return; }
-    let alive = true;
+    // URL própria e temporária: não enche o cache de páginas do livro
+    let alive = true, url = null;
     const t = setTimeout(() => {
-      book.getPageUrl(scrub).then((u) => alive && setThumb({ i: scrub, u })).catch(() => {});
+      book.getPageBlob(scrub).then((b) => {
+        if (!alive) return;
+        url = URL.createObjectURL(b);
+        setThumb({ i: scrub, u: url });
+      }).catch(() => {});
     }, 90);
-    return () => { alive = false; clearTimeout(t); };
+    return () => { alive = false; clearTimeout(t); if (url) URL.revokeObjectURL(url); };
   }, [scrub, book]);
 
   const commit = () => {
@@ -57,6 +62,8 @@ export default function PageScrubber({ hidden, page, count, rtl, book, prev, nex
           onTouchEnd={commit}
           onKeyUp={commit}
           onBlur={commit}
+          onPointerCancel={() => setScrub(null)}
+          onTouchCancel={() => setScrub(null)}
           aria-label="Ir para a página"
         />
         <IssueButton comic={last} side="right" label={rtl ? 'HQ anterior' : 'Próxima HQ'} />
