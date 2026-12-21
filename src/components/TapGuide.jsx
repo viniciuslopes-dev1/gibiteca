@@ -10,7 +10,7 @@ export default function TapGuide({ rtl, invert, tapTurn, onClose }) {
       <div className={'tg-zone ' + (leftForward ? 'fwd' : 'back')}><b>{side(leftForward)}</b></div>
       <div className="tg-zone mid">
         <b>Menus</b>
-        <small>Toque no balão para ampliar · dois toques dá zoom · segure para os menus</small>
+        <small>Toque num balão para ampliar. Dois toques dão zoom. A faixa de cima abre os menus.</small>
       </div>
       <div className={'tg-zone ' + (leftForward ? 'back' : 'fwd')}><b>{side(!leftForward)}</b></div>
       <div className="tg-ok">Toque em qualquer lugar para começar</div>

@@ -58,14 +58,14 @@ export default function ComicSheet({ comic, cover, offline, onClose, onChanged, 
           <div className="actions">
             <button className="btn primary block" onClick={() => go('/read/' + comic.id)}><IconBook size={18} /> {comic.current_page > 0 && !comic.finished ? 'Continuar lendo' : 'Ler'}</button>
             <div className="action-grid">
-              <button className="act" onClick={() => patch({ favorite: !comic.favorite })}><IconStar filled={comic.favorite} />{comic.favorite ? 'Desfavoritar' : 'Favoritar'}</button>
+              <button className="act" onClick={() => patch({ favorite: !comic.favorite })}><IconStar filled={comic.favorite} />{comic.favorite ? 'Tirar dos favoritos' : 'Favoritar'}</button>
               <button className="act" onClick={() => patch(comic.finished ? { finished: false } : { finished: true, current_page: Math.max(0, (comic.page_count || 1) - 1) })}><IconCheck />{comic.finished ? 'Marcar não lida' : 'Marcar lida'}</button>
               <button className="act" onClick={() => patch({ current_page: 0, finished: false, last_read_at: null })}><IconRefresh />Recomeçar</button>
               {owner && <button className="act" onClick={() => setEdit(true)}><IconBook />Editar dados</button>}
               {offline
                 ? <button className="act" onClick={() => run('off', async () => { await removeCachedFile(comic.id); onOfflineChange(comic.id, false); })}><IconDownload />Tirar do aparelho</button>
-                : <button className="act" onClick={() => run('dl', async () => { await downloadComic(comic); onOfflineChange(comic.id, true); })}><IconDownload />{busy === 'dl' ? 'Baixando…' : 'Baixar p/ offline'}</button>}
-              {owner && <button className="act danger" onClick={() => { if (confirm(`Excluir "${comic.title}" da estante? O arquivo será apagado do Supabase.`)) run('del', async () => { await deleteComic(comic); onChanged(comic, true); }); }}><IconTrash />Excluir</button>}
+                : <button className="act" onClick={() => run('dl', async () => { await downloadComic(comic); onOfflineChange(comic.id, true); })}><IconDownload />{busy === 'dl' ? 'Baixando…' : 'Baixar para ler offline'}</button>}
+              {owner && <button className="act danger" onClick={() => { if (confirm(`Excluir "${comic.title}"? A HQ sai da estante e o arquivo é apagado da nuvem. Não dá para desfazer.`)) run('del', async () => { await deleteComic(comic); onChanged(comic, true); }); }}><IconTrash />Excluir</button>}
             </div>
           </div>
         )}

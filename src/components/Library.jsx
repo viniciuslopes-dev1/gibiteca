@@ -17,6 +17,13 @@ const FILTERS = [
   { id: 'fav', label: 'Favoritas' },
   { id: 'series', label: 'Por série' },
 ];
+const EMPTY = {
+  reading: 'Nenhuma HQ em andamento. Abra uma HQ e ela aparece aqui.',
+  unread: 'Você já começou todas as HQs da estante.',
+  done: 'Nenhuma HQ lida até o fim ainda.',
+  fav: 'Nenhuma favorita. Segure uma capa e toque em Favoritar.',
+  all: 'Nenhuma HQ.',
+};
 const SORTS = { recent: 'Recentes', title: 'Título', series: 'Série e número', last: 'Lidas por último' };
 const enc = encodeURIComponent;
 
@@ -51,6 +58,14 @@ export default function Library({ route }) {
   useEffect(() => { sessionStorage.setItem('lib.filter', filter); }, [filter]);
   useEffect(() => { localStorage.setItem('lib.sort', sort); }, [sort]);
   useEffect(() => { window.scrollTo(0, 0); }, [route]);
+  // título grande no topo da coleção; o título da barra só aparece depois de rolar
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 150);
+    on();
+    addEventListener('scroll', on, { passive: true });
+    return () => removeEventListener('scroll', on);
+  }, [route]);
 
   const onChanged = (c, removed) => {
     setComics((list) => removed ? list.filter((x) => x.id !== c.id) : list.map((x) => (x.id === c.id ? c : x)));
@@ -125,9 +140,9 @@ export default function Library({ route }) {
     <header className="topbar">
       {view !== 'home' ? (
         <button className="icon-btn" onClick={() => go(back)} aria-label="Voltar"><IconBack /></button>
-      ) : <div className="brand"><img src="icons/icon-192.png" alt="" /><span>Gibiteca</span></div>}
+      ) : <h1 className="brand"><img src="icons/icon-192.png" alt="" /><span>Gibiteca</span></h1>}
       {heading && (
-        <div className="topbar-heading">
+        <div className={'topbar-heading' + (view === 'collection' && !scrolled ? ' faded' : '')}>
           {view === 'arc' && <small>{colName}</small>}
           <h2 className="topbar-title">{heading}</h2>
         </div>
@@ -250,12 +265,12 @@ export default function Library({ route }) {
         ) : (
           <section>
             <div className="section-head">
-              <h3>{query.trim() ? `${flat.length} resultado(s)` : FILTERS.find((f) => f.id === filter)?.label}</h3>
+              <h3>{query.trim() ? `${flat.length} ${flat.length === 1 ? 'resultado' : 'resultados'}` : FILTERS.find((f) => f.id === filter)?.label}</h3>
               <select className="sort" value={sort} onChange={(e) => setSort(e.target.value)}>
                 {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </div>
-            {flat.length === 0 ? <p className="muted pad">Nada por aqui.</p> : (
+            {flat.length === 0 ? <p className="muted pad">{query.trim() ? `Nenhuma HQ com "${query.trim()}" no título, série ou coleção.` : EMPTY[filter]}</p> : (
               <div className="grid">{flat.map((c) => <ComicCard key={c.id} {...cardProps(c, { showPlace: true })} />)}</div>
             )}
           </section>
@@ -265,13 +280,13 @@ export default function Library({ route }) {
   }
 
   return (
-    <div className="library">
+    <main className="library">
       {header}
       {error && <div className="banner err">Não consegui carregar a estante: {error}</div>}
       {body}
       {showUpload && <UploadSheet onClose={() => setShowUpload(false)} onUploaded={(c) => { setComics((l) => [c, ...(l || [])]); coverUrls([c]).then((u) => setCovers((o) => ({ ...o, ...u }))); setOffline((s) => new Set([...s, c.id])); }} />}
       {sheet && <ComicSheet comic={sheet} cover={covers[sheet.id]} offline={offline.has(sheet.id)} onClose={() => setSheet(null)} onChanged={onChanged} onOfflineChange={(id, on) => setOffline((s) => { const n = new Set(s); on ? n.add(id) : n.delete(id); return n; })} />}
-    </div>
+    </main>
   );
 }
 
@@ -314,7 +329,6 @@ function CollectionHero({ name, items, arcs, covers, next }) {
           ))}
         </div>
         <div className="hero-info">
-          <span className="hero-kicker">Coleção</span>
           <h1>{name}</h1>
           <div className="stats">
             <div><b>{read}</b><span>lidas</span></div>
