@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { go } from '../App.jsx';
-import { IconStar, IconMore, IconDownload } from './icons.jsx';
+import { IconStar, IconMore, IconDownload, IconCheck } from './icons.jsx';
 
 export default function ComicCard({ comic, cover, offline, compact, onMenu, position, showPlace }) {
   const pct = comic.page_count ? Math.round(((comic.current_page + 1) / comic.page_count) * 100) : 0;
@@ -24,9 +24,9 @@ export default function ComicCard({ comic, cover, offline, compact, onMenu, posi
         aria-label={`Ler ${comic.title}`}
       >
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="cover-fallback">{comic.title}</span>}
-        {position != null ? <span className="badge pos">{position}º</span> : <span className="badge">{comic.format.toUpperCase()}</span>}
+        {position != null && <span className="badge pos">{position}º</span>}
         {!started && !comic.finished && <span className="badge new">NOVA</span>}
-        {comic.finished && <span className="badge done">LIDA</span>}
+        {comic.finished && <span className="badge done" aria-label="Lida"><IconCheck size={12} sw={3.5} /></span>}
         {comic.favorite && <span className="fav"><IconStar filled size={16} /></span>}
         {offline && <span className="offline" title="Disponível offline"><IconDownload size={13} /></span>}
         {started && !comic.finished && <span className="progress"><i style={{ width: pct + '%' }} /></span>}

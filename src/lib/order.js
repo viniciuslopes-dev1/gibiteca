@@ -10,3 +10,6 @@ export function byReadingOrder(a, b) {
 }
 
 export const comicLabel = (c) => c.title;
+
+// Onde a HQ fica: "Coleção › Fase", ou a série quando não está numa coleção
+export const comicPlace = (c) => (c.collection ? [c.collection, c.arc].filter(Boolean).join(' › ') : c.series && c.series !== c.title ? c.series : '');

@@ -20,7 +20,7 @@ function Toggle({ label, hint, checked, onChange }) {
   );
 }
 
-export function ReaderSettingsBody({ settings: s, set, direction, onDirection }) {
+export function ReaderSettingsBody({ settings: s, set, direction, onDirection, onShowGuide }) {
   return (
     <>
       <h4>Forma de ler</h4>
@@ -42,6 +42,15 @@ export function ReaderSettingsBody({ settings: s, set, direction, onDirection })
       <Seg value={s.fit} onChange={(v) => set({ fit: v })} options={[['contain', 'Tela inteira'], ['width', 'Largura'], ['height', 'Altura']]} />
       <h4>Fundo</h4>
       <Seg value={s.background} onChange={(v) => set({ background: v })} options={[['black', 'Preto'], ['gray', 'Cinza'], ['white', 'Branco']]} />
+      <h4>Tela</h4>
+      <label className="range-row">
+        <span>Brilho da página <b>{Math.round(s.brightness * 100)}%</b></span>
+        <input type="range" min={0.2} max={1} step={0.05} value={s.brightness} onChange={(e) => set({ brightness: Number(e.target.value) })} />
+      </label>
+      <label className="range-row">
+        <span>Luz quente (noite) <b>{Math.round(s.warm * 100)}%</b></span>
+        <input type="range" min={0} max={0.8} step={0.05} value={s.warm} onChange={(e) => set({ warm: Number(e.target.value) })} />
+      </label>
       <Toggle label="Mostrar número da página" checked={s.showPageNumber} onChange={(v) => set({ showPageNumber: v })} />
       <Toggle label="Manter a tela ligada" checked={s.keepAwake} onChange={(v) => set({ keepAwake: v })} />
 
@@ -56,6 +65,7 @@ export function ReaderSettingsBody({ settings: s, set, direction, onDirection })
         <span>Escurecer o fundo <b>{Math.round(s.bubbleDim * 100)}%</b></span>
         <input type="range" min={0} max={0.95} step={0.05} value={s.bubbleDim} onChange={(e) => set({ bubbleDim: Number(e.target.value) })} />
       </label>
+      {onShowGuide && <button className="btn block" onClick={onShowGuide}>Mostrar as áreas de toque</button>}
       <button className="btn ghost block" onClick={resetReaderSettings}>Restaurar padrão</button>
     </>
   );
