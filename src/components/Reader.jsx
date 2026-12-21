@@ -87,7 +87,7 @@ export default function Reader({ comicId }) {
       const finished = page >= count - 1 ? true : comic.finished && page !== 0 ? comic.finished : false;
       const patch = { current_page: page, last_read_at: new Date().toISOString(), finished };
       setMisc('comic:' + comic.id, { ...comic, ...patch });
-      updateComic(comic.id, patch).catch(() => {});
+      updateComic(comic.id, patch, comic).catch(() => {});
     }, 700);
     return () => clearTimeout(t);
   }, [page, comic, count]);

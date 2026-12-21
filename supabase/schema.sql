@@ -75,3 +75,7 @@ create policy "comics bucket: dono altera" on storage.objects for update
   using (bucket_id = 'comics' and (storage.foldername(name))[1] = (select auth.uid())::text);
 create policy "comics bucket: dono apaga" on storage.objects for delete
   using (bucket_id = 'comics' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- 4) Estante compartilhada (somente leitura) e progresso por usuário ---------
+-- Veja a migração "shared_library_progress": tabelas library_members e comic_progress,
+-- função library_owner() e políticas de leitura para membros.

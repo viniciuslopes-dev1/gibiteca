@@ -42,8 +42,16 @@ Deno.serve(async (req) => {
 
     const list: string[] = Array.isArray(keys) ? keys : [];
     if (!list.length || list.length > 50) return json({ error: 'Chaves inválidas' }, 400);
-    // cada usuário só mexe na própria pasta
-    if (list.some((k) => typeof k !== 'string' || !k.startsWith(user.id + '/') || k.includes('..'))) {
+    // escrita: só na própria pasta; leitura: também na estante compartilhada com o usuário
+    const prefixes = [user.id + '/'];
+    if (action === 'get') {
+      const asUser = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+        global: { headers: { Authorization: 'Bearer ' + token } },
+      });
+      const { data: owner } = await asUser.rpc('library_owner');
+      if (owner && owner !== user.id) prefixes.push(owner + '/');
+    }
+    if (list.some((k) => typeof k !== 'string' || k.includes('..') || !prefixes.some((p) => k.startsWith(p)))) {
       return json({ error: 'Acesso negado' }, 403);
     }
 

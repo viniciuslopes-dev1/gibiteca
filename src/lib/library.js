@@ -36,23 +36,75 @@ function putWithProgress(url, blob, contentType, onProgress) {
   });
 }
 
+// Progresso é por usuário (tabela comic_progress); a estante pode ser compartilhada.
+const PROGRESS = ['current_page', 'finished', 'favorite', 'last_read_at'];
+let myId = null;
+export async function myUserId() {
+  if (myId) return myId;
+  const { data } = await sb().auth.getSession();
+  myId = data.session?.user?.id || null;
+  return myId;
+}
+export const isOwner = (comic, uid) => !comic.user_id || comic.user_id === uid;
+
+function merge(comic, prog) {
+  const base = { ...comic, current_page: 0, finished: false, favorite: false, last_read_at: null };
+  return prog ? { ...base, ...Object.fromEntries(PROGRESS.map((k) => [k, prog[k]])) } : base;
+}
+
+async function fetchAll(query) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await query().range(from, from + 999);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) return out;
+  }
+}
+
 export async function listComics() {
-  const { data, error } = await sb().from('comics').select('*').order('created_at', { ascending: false });
-  if (error) throw error;
-  return data;
+  const uid = await myUserId();
+  const [comics, progress] = await Promise.all([
+    fetchAll(() => sb().from('comics').select('*').order('created_at', { ascending: false })),
+    fetchAll(() => sb().from('comic_progress').select('*').eq('user_id', uid)).catch(() => []),
+  ]);
+  const byId = new Map(progress.map((p) => [p.comic_id, p]));
+  return comics.map((c) => merge(c, byId.get(c.id)));
 }
 
 export async function getComic(id) {
   if (!navigator.onLine) throw new Error('Sem internet');
-  const { data, error } = await sb().from('comics').select('*').eq('id', id).abortSignal(AbortSignal.timeout(8000)).single();
+  const uid = await myUserId();
+  const signal = AbortSignal.timeout(8000);
+  const [{ data, error }, prog] = await Promise.all([
+    sb().from('comics').select('*').eq('id', id).abortSignal(signal).single(),
+    sb().from('comic_progress').select('*').eq('user_id', uid).eq('comic_id', id).abortSignal(signal).maybeSingle(),
+  ]);
   if (error) throw error;
-  return data;
+  return merge(data, prog.data);
 }
 
-export async function updateComic(id, patch) {
-  const { data, error } = await sb().from('comics').update(patch).eq('id', id).select().single();
-  if (error) throw error;
-  return data;
+// Atualiza a HQ: campos de progresso vão para comic_progress (do usuário atual),
+// o resto (título, série, etc.) para comics (só o dono consegue).
+export async function updateComic(id, patch, current) {
+  const prog = {}, meta = {};
+  for (const [k, v] of Object.entries(patch)) (PROGRESS.includes(k) ? prog : meta)[k] = v;
+  let row = current || null;
+  if (Object.keys(meta).length) {
+    const { data, error } = await sb().from('comics').update(meta).eq('id', id).select().single();
+    if (error) throw error;
+    row = { ...(row || {}), ...data };
+  }
+  let p = null;
+  if (Object.keys(prog).length) {
+    const { data, error } = await sb().from('comic_progress')
+      .upsert({ comic_id: id, user_id: await myUserId(), ...prog }, { onConflict: 'user_id,comic_id' })
+      .select().single();
+    if (error) throw error;
+    p = data;
+  }
+  if (!row) row = await getComic(id);
+  return p ? { ...row, ...Object.fromEntries(PROGRESS.map((k) => [k, p[k]])) } : row;
 }
 
 export async function deleteComic(comic) {

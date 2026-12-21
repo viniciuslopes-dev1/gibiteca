@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { updateComic, deleteComic, downloadComic } from '../lib/library.js';
+import { useEffect, useState } from 'react';
+import { updateComic, deleteComic, downloadComic, myUserId, isOwner } from '../lib/library.js';
 import { removeCachedFile } from '../lib/cache.js';
 import { formatBytes } from '../lib/meta.js';
 import { go } from '../App.jsx';
@@ -10,12 +10,14 @@ export default function ComicSheet({ comic, cover, offline, onClose, onChanged, 
   const [form, setForm] = useState({ title: comic.title, series: comic.series || '', issue: comic.issue || '', year: comic.year || '', collection: comic.collection || '', arc: comic.arc || '', reading_order: comic.reading_order ?? '' });
   const [busy, setBusy] = useState(null);
   const [err, setErr] = useState(null);
+  const [owner, setOwner] = useState(true);
+  useEffect(() => { myUserId().then((uid) => setOwner(isOwner(comic, uid))); }, [comic]);
 
   const run = async (label, fn) => {
     setBusy(label); setErr(null);
     try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(null); }
   };
-  const patch = (p) => run('save', async () => onChanged(await updateComic(comic.id, p)));
+  const patch = (p) => run('save', async () => onChanged(await updateComic(comic.id, p, comic)));
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
@@ -59,11 +61,11 @@ export default function ComicSheet({ comic, cover, offline, onClose, onChanged, 
               <button className="act" onClick={() => patch({ favorite: !comic.favorite })}><IconStar filled={comic.favorite} />{comic.favorite ? 'Desfavoritar' : 'Favoritar'}</button>
               <button className="act" onClick={() => patch(comic.finished ? { finished: false } : { finished: true, current_page: Math.max(0, (comic.page_count || 1) - 1) })}><IconCheck />{comic.finished ? 'Marcar não lida' : 'Marcar lida'}</button>
               <button className="act" onClick={() => patch({ current_page: 0, finished: false, last_read_at: null })}><IconRefresh />Recomeçar</button>
-              <button className="act" onClick={() => setEdit(true)}><IconBook />Editar dados</button>
+              {owner && <button className="act" onClick={() => setEdit(true)}><IconBook />Editar dados</button>}
               {offline
                 ? <button className="act" onClick={() => run('off', async () => { await removeCachedFile(comic.id); onOfflineChange(comic.id, false); })}><IconDownload />Tirar do aparelho</button>
                 : <button className="act" onClick={() => run('dl', async () => { await downloadComic(comic); onOfflineChange(comic.id, true); })}><IconDownload />{busy === 'dl' ? 'Baixando…' : 'Baixar p/ offline'}</button>}
-              <button className="act danger" onClick={() => { if (confirm(`Excluir "${comic.title}" da estante? O arquivo será apagado do Supabase.`)) run('del', async () => { await deleteComic(comic); onChanged(comic, true); }); }}><IconTrash />Excluir</button>
+              {owner && <button className="act danger" onClick={() => { if (confirm(`Excluir "${comic.title}" da estante? O arquivo será apagado do Supabase.`)) run('del', async () => { await deleteComic(comic); onChanged(comic, true); }); }}><IconTrash />Excluir</button>}
             </div>
           </div>
         )}
