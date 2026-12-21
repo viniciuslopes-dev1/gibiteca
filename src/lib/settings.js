@@ -12,6 +12,9 @@ export const DEFAULT_READER = {
   invertTap: false,       // inverte as laterais
   background: 'black',    // 'black' | 'gray' | 'white'
   keepAwake: true,
+  brightness: 1,          // 0.2..1: escurece a página (leitura à noite)
+  warm: 0,                // 0..1: luz quente (tira o azul)
+  tapGuideSeen: false,    // já mostrou o guia das áreas de toque
   showPageNumber: false,
   doubleTapZoom: true,
   tapBubbleZoom: true,    // tocar num balão amplia ele (fora do modo balão)

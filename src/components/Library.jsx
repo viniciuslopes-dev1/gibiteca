@@ -58,7 +58,7 @@ export default function Library({ route }) {
   };
 
   const all = comics || [];
-  const cardProps = (c, extra = {}) => ({ key: c.id, comic: c, cover: covers[c.id], offline: offline.has(c.id), onMenu: () => setSheet(c), ...extra });
+  const cardProps = (c, extra = {}) => ({ comic: c, cover: covers[c.id], offline: offline.has(c.id), onMenu: () => setSheet(c), ...extra });
 
   // ---------- coleções e fases ----------
   const collections = useMemo(() => {
@@ -157,7 +157,7 @@ export default function Library({ route }) {
     const next = items.find((c) => !c.finished);
     body = (
       <>
-        <CollectionHero items={items} covers={covers} next={next} />
+        <CollectionHero name={colName} items={items} arcs={arcs.length} covers={covers} next={next} />
         <section>
           <div className="section-head"><h3>Fases</h3><span className="muted small">{arcs.length} fases · {items.length} HQs</span></div>
           <div className="folder-list">
@@ -179,7 +179,7 @@ export default function Library({ route }) {
           {next && <button className="btn primary small" onClick={() => go('/read/' + next.id)}>{next.current_page > 0 ? 'Continuar' : 'Ler'}</button>}
         </div>
         <div className="grid">
-          {items.map((c, i) => <ComicCard {...cardProps(c, { position: i + 1 })} />)}
+          {items.map((c, i) => <ComicCard key={c.id} {...cardProps(c, { position: i + 1 })} />)}
         </div>
       </section>
     );
@@ -188,7 +188,7 @@ export default function Library({ route }) {
     body = (
       <section>
         <div className="section-head"><h3>{items.length} edições</h3></div>
-        <div className="grid">{items.map((c) => <ComicCard {...cardProps(c)} />)}</div>
+        <div className="grid">{items.map((c) => <ComicCard key={c.id} {...cardProps(c)} />)}</div>
       </section>
     );
   } else {
@@ -210,10 +210,13 @@ export default function Library({ route }) {
         {showHome ? (
           <>
             {continueReading.length > 0 && (
+              <ContinueHero comic={continueReading[0]} cover={covers[continueReading[0].id]} onMenu={() => setSheet(continueReading[0])} />
+            )}
+            {continueReading.length > 1 && (
               <section className="shelf">
-                <h3>Continuar lendo</h3>
+                <h3>Também em andamento</h3>
                 <div className="shelf-row">
-                  {continueReading.map((c) => <ComicCard {...cardProps(c, { compact: true })} />)}
+                  {continueReading.slice(1).map((c) => <ComicCard key={c.id} {...cardProps(c, { compact: true })} />)}
                 </div>
               </section>
             )}
@@ -232,7 +235,7 @@ export default function Library({ route }) {
             {loose.length > 0 && (
               <section>
                 <div className="section-head"><h3>{collections.length ? 'Outras HQs' : 'Todas as HQs'}</h3></div>
-                <div className="grid">{[...loose].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((c) => <ComicCard {...cardProps(c)} />)}</div>
+                <div className="grid">{[...loose].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((c) => <ComicCard key={c.id} {...cardProps(c)} />)}</div>
               </section>
             )}
           </>
@@ -253,7 +256,7 @@ export default function Library({ route }) {
               </select>
             </div>
             {flat.length === 0 ? <p className="muted pad">Nada por aqui.</p> : (
-              <div className="grid">{flat.map((c) => <ComicCard {...cardProps(c, { showPlace: true })} />)}</div>
+              <div className="grid">{flat.map((c) => <ComicCard key={c.id} {...cardProps(c, { showPlace: true })} />)}</div>
             )}
           </section>
         )}
@@ -297,23 +300,58 @@ function FolderRow({ name, items, covers, onOpen, index, sub, big }) {
   );
 }
 
-function CollectionHero({ items, covers, next }) {
+function CollectionHero({ name, items, arcs, covers, next }) {
   const read = items.filter((c) => c.finished).length;
+  const pct = items.length ? Math.round((read / items.length) * 100) : 0;
+  const bg = covers[(next || items[0])?.id];
   return (
     <div className="hero">
-      <div className="hero-covers">
-        {items.slice(0, 5).map((c, i) => (
-          <div key={c.id} className="hc" style={{ '--i': i }}>{covers[c.id] ? <img src={covers[c.id]} alt="" /> : null}</div>
-        ))}
+      {bg && <div className="hero-bg" style={{ backgroundImage: `url(${bg})` }} />}
+      <div className="hero-top">
+        <div className="hero-covers">
+          {items.slice(0, 4).map((c, i) => (
+            <div key={c.id} className="hc" style={{ '--i': i }}>{covers[c.id] ? <img src={covers[c.id]} alt="" /> : null}</div>
+          ))}
+        </div>
+        <div className="hero-info">
+          <span className="hero-kicker">Coleção</span>
+          <h1>{name}</h1>
+          <div className="stats">
+            <div><b>{read}</b><span>lidas</span></div>
+            <div><b>{items.length - read}</b><span>faltam</span></div>
+            <div><b>{arcs}</b><span>fases</span></div>
+          </div>
+        </div>
       </div>
-      <div className="hero-info">
-        <div className="muted small">{read} de {items.length} lidas</div>
-        {next && (
-          <button className="btn primary block" onClick={() => go('/read/' + next.id)}>
-            {next.current_page > 0 ? 'Continuar: ' : 'Começar: '}{comicLabel(next)}
-          </button>
-        )}
-      </div>
+      <div className="hero-progress"><i style={{ width: pct + '%' }} /><span>{pct}% concluída</span></div>
+      {next && (
+        <button className="btn primary block hero-cta" onClick={() => go('/read/' + next.id)}>
+          <span>{next.current_page > 0 ? 'Continuar' : read ? 'Ler a próxima' : 'Começar'}</span>
+          <small>{comicLabel(next)}{next.arc ? ` · ${next.arc}` : ''}</small>
+        </button>
+      )}
     </div>
+  );
+}
+
+// Destaque do início: a HQ lida por último, com um botão grande para voltar a ela
+function ContinueHero({ comic, cover, onMenu }) {
+  const pct = comic.page_count ? Math.round(((comic.current_page + 1) / comic.page_count) * 100) : 0;
+  const place = comic.collection ? [comic.collection, comic.arc].filter(Boolean).join(' › ') : comic.series || '';
+  return (
+    <section className="continue">
+      {cover && <div className="hero-bg" style={{ backgroundImage: `url(${cover})` }} />}
+      <button className="continue-cover" onClick={() => go('/read/' + comic.id)} onContextMenu={(e) => { e.preventDefault(); onMenu(); }} aria-label={`Continuar ${comic.title}`}>
+        {cover ? <img src={cover} alt="" /> : <span className="cover-fallback">{comic.title}</span>}
+      </button>
+      <div className="continue-info">
+        <span className="hero-kicker">Continuar lendo</span>
+        <h2>{comic.title}</h2>
+        {place && <div className="continue-place">{place}</div>}
+        <div className="continue-bar"><i style={{ width: pct + '%' }} /></div>
+        <div className="muted small">Página {comic.current_page + 1} de {comic.page_count || '?'} · {pct}%</div>
+        <button className="btn primary small continue-btn" onClick={() => go('/read/' + comic.id)}>Continuar</button>
+      </div>
+    </section>
   );
 }

@@ -4,14 +4,15 @@ import { getCachedFile, getMisc, setMisc } from '../lib/cache.js';
 import { openBook } from '../lib/formats.js';
 import { getBubbles } from '../lib/bubbles.js';
 import { useReaderSettings } from '../lib/settings.js';
-import { naturalCompare } from '../lib/natural.js';
-import { byReadingOrder } from '../lib/order.js';
+import { neighbors } from '../lib/neighbors.js';
 import { go } from '../App.jsx';
 import ReaderSettings from './ReaderSettings.jsx';
 import BubbleLayer from './BubbleLayer.jsx';
 import BubbleEditor from './BubbleEditor.jsx';
 import PageCurl from './PageCurl.jsx';
 import { IconBack, IconBubble, IconSliders, IconEdit } from './icons.jsx';
+import PageScrubber from './PageScrubber.jsx';
+import TapGuide from './TapGuide.jsx';
 
 const KEEP = 5; // páginas mantidas em memória ao redor da atual
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -28,6 +29,7 @@ export default function Reader({ comicId }) {
   const [panel, setPanel] = useState(null); // 'settings' | null
   const [end, setEnd] = useState(null); // tela de fim
   const [editing, setEditing] = useState(false);
+  const [showGuide, setShowGuide] = useState(false); // guia das áreas de toque
 
   const rtl = (comic?.reading_dir || settings.direction) === 'rtl';
   const bubbleOn = settings.bubbleMode;
@@ -130,22 +132,18 @@ export default function Reader({ comicId }) {
   }, []);
   useEffect(() => () => cancelAnimationFrame(curlRaf.current), []);
 
-  const finishBook = useCallback(async () => {
-    setEnd({ next: null });
-    try {
-      const all = await listComics();
-      let next = null;
-      if (comic?.collection) {
-        // próxima na ordem de leitura da coleção (atravessa as fases)
-        const list = all.filter((c) => c.collection === comic.collection).sort(byReadingOrder);
-        next = list[list.findIndex((c) => c.id === comic.id) + 1];
-      } else if (comic?.series) {
-        const list = all.filter((c) => c.series === comic.series && !c.collection).sort((a, b) => naturalCompare(a.issue || a.title, b.issue || b.title));
-        next = list[list.findIndex((c) => c.id === comic.id) + 1];
-      }
-      setEnd({ next: next || null });
-    } catch { /* offline */ }
-  }, [comic]);
+  // HQ anterior e próxima na ordem de leitura (barra de baixo e tela de fim)
+  const [nb, setNb] = useState({ prev: null, next: null });
+  const comicKey = comic?.id;
+  useEffect(() => {
+    if (!comicKey) return;
+    let alive = true;
+    listComics().then((all) => { if (alive) setNb(neighbors(all, comic)); }).catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comicKey]);
+
+  const finishBook = useCallback(() => { setEnd({ next: nb.next }); }, [nb]);
 
   const turn = useCallback((delta, fromEnd = false) => {
     if (turning.current) return;
@@ -434,6 +432,8 @@ export default function Reader({ comicId }) {
   // ---------- render ----------
   const bg = { black: '#000', gray: '#1d1d22', white: '#f4f4f4' }[settings.background];
   const title = comic?.title || '';
+  const place = comic?.collection ? [comic.collection, comic.arc].filter(Boolean).join(' › ') : comic?.series && comic.series !== title ? comic.series : '';
+  const light = Math.max(0.2, settings.brightness ?? 1);
 
   if (error) {
     return (
@@ -530,16 +530,34 @@ export default function Reader({ comicId }) {
       {/* barras */}
       <div className={'reader-top' + (ui ? '' : ' hidden')}>
         <button className="icon-btn" onClick={() => go('/')} aria-label="Voltar"><IconBack /></button>
-        <div className="reader-title">{title}</div>
+        <div className="reader-title">
+          <strong>{title}</strong>
+          {place && <small>{place}</small>}
+        </div>
         {bubbleOn && <button className="icon-btn" onClick={() => setEditing(true)} aria-label="Editar balões"><IconEdit /></button>}
         <button className={'icon-btn' + (bubbleOn ? ' active' : '')} onClick={() => setSettings({ bubbleMode: !bubbleOn })} aria-label="Modo balão a balão"><IconBubble /></button>
         <button className="icon-btn" onClick={() => setPanel('settings')} aria-label="Ajustes de leitura"><IconSliders /></button>
       </div>
-      <div className={'reader-bottom' + (ui ? '' : ' hidden')}>
-        <span className="pg">{page + 1}</span>
-        <input type="range" min={0} max={count - 1} value={page} dir={rtl ? 'rtl' : 'ltr'} onChange={(e) => jump(Number(e.target.value))} />
-        <span className="pg">{count}</span>
-      </div>
+      <PageScrubber
+        hidden={!ui}
+        page={page}
+        count={count}
+        rtl={rtl}
+        book={book}
+        prev={nb.prev}
+        next={nb.next}
+        onJump={jump}
+      />
+      {settings.warm > 0 && <div className="reader-light warm" style={{ opacity: settings.warm }} aria-hidden="true" />}
+      {light < 1 && <div className="reader-light dim" style={{ opacity: 1 - light }} aria-hidden="true" />}
+      {mode === 'paged' && !bubbleOn && (showGuide || !settings.tapGuideSeen) && (
+        <TapGuide
+          rtl={rtl}
+          invert={settings.invertTap}
+          tapTurn={settings.tapTurn}
+          onClose={() => { setShowGuide(false); if (!settings.tapGuideSeen) setSettings({ tapGuideSeen: true }); }}
+        />
+      )}
       {!ui && settings.showPageNumber && <div className="page-pill">{page + 1} / {count}</div>}
 
       {panel === 'settings' && (
@@ -549,6 +567,7 @@ export default function Reader({ comicId }) {
           direction={rtl ? 'rtl' : 'ltr'}
           onDirection={(d) => { setComic((c) => ({ ...c, reading_dir: d })); updateComic(comic.id, { reading_dir: d }).catch(() => {}); }}
           onClose={() => setPanel(null)}
+          onShowGuide={() => { setPanel(null); setUi(false); setShowGuide(true); }}
         />
       )}
 
