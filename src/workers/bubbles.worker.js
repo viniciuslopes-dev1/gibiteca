@@ -1,23 +1,83 @@
 // Detecta balões de fala e recordatórios numa página de HQ, sem servidor.
 //
-// Ideia: um balão é uma região clara (branca/amarelada) fechada por um contorno,
-// com "furos" escuros dentro dela, que são as letras. Então:
-//  1. marca os pixels claros e separa as regiões claras conectadas;
-//  2. mantém as regiões de tamanho e formato de balão (cheias, compactas);
-//  3. exige vários furos pequenos e escuros dentro (texto);
-//  4. acha os quadros da página (cortes nas calhas) e ordena: quadro a quadro,
-//     e dentro de cada quadro de cima para baixo, na direção de leitura.
+// Caminho principal (v2): um detector de texto por IA (PP-OCRv3, 2,4 MB) acha as
+// linhas de texto; depois src/lib/balloons.js junta as linhas em parágrafos e
+// "pinta" o fundo em volta de cada um até o contorno, achando o balão inteiro.
+// Funciona com balão branco, amarelado, recordatório colorido, texto com contorno
+// e balões colados. O modelo e o WebAssembly ficam no cache do app depois da
+// primeira vez (funciona offline).
+//
+// Reserva (v1, abaixo em detect()): se o modelo não carregar, usa a heurística
+// antiga: região clara fechada com "furos" escuros (letras) dentro.
+//
+// Depois, nos dois casos, acha os quadros da página (cortes nas calhas) e ordena:
+// quadro a quadro, e dentro de cada quadro de cima para baixo.
 import { orderBoxes } from '../lib/readingOrder.js';
+import { balloonsFromLines } from '../lib/balloons.js';
+import { createTextDetector } from '../lib/textDetector.js';
 
-if (typeof self !== 'undefined' && typeof window === 'undefined') self.onmessage = (e) => {
-  const { id, width, height, data, rtl } = e.data;
+export const ENGINE_VERSION = 2;
+
+let detector = null; // Promise<{detect}> | null
+async function getDetector(urls) {
+  if (!detector) {
+    detector = (async () => {
+      const ort = await import('onnxruntime-web/wasm');
+      ort.env.wasm.numThreads = 1; // GitHub Pages não tem isolamento para threads
+      ort.env.wasm.proxy = false;
+      if (urls?.wasm) ort.env.wasm.wasmPaths = { wasm: urls.wasm };
+      const res = await fetch(urls.model);
+      if (!res.ok) throw new Error('modelo ' + res.status);
+      return createTextDetector(ort, new Uint8Array(await res.arrayBuffer()));
+    })();
+    // falhou (ex.: offline na primeira vez): tenta de novo na próxima página
+    detector.catch(() => { detector = null; });
+  }
+  return detector;
+}
+
+if (typeof self !== 'undefined' && typeof window === 'undefined') self.onmessage = async (e) => {
+  const { id, width, height, data, rtl, urls } = e.data;
   try {
-    const result = detect(new Uint8ClampedArray(data), width, height, !!rtl);
+    const rgba = new Uint8ClampedArray(data);
+    let result = null;
+    if (urls?.model) {
+      try {
+        const det = await getDetector(urls);
+        result = await detectWithText(det, rgba, width, height, !!rtl);
+      } catch (err) {
+        console.warn('[balões] IA indisponível, usando a heurística', err);
+      }
+    }
+    if (!result) result = { ...detect(rgba, width, height, !!rtl), engine: 1 };
     self.postMessage({ id, ...result });
   } catch (err) {
     self.postMessage({ id, error: String(err?.message || err) });
   }
 };
+
+export async function detectWithText(det, rgba, W, H, rtl) {
+  const lines = await det.detect(rgba, W, H);
+  const boxes = balloonsFromLines(rgba, W, H, lines);
+  const lum = luminance(rgba, W, H);
+  const panels = findPanels(lum.lum, W, H, lum.T);
+  return { boxes: orderBoxes(boxes, panels, rtl).map(r4), panels: panels.map(r4), engine: ENGINE_VERSION };
+}
+
+function luminance(rgba, W, H) {
+  const N = W * H;
+  const lum = new Uint8Array(N);
+  const hist = new Uint32Array(256);
+  for (let i = 0, j = 0; i < N; i++, j += 4) {
+    lum[i] = (rgba[j] * 299 + rgba[j + 1] * 587 + rgba[j + 2] * 114) / 1000;
+    hist[lum[i]]++;
+  }
+  let acc = 0, p97 = 255;
+  for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= N * 0.03) { p97 = v; break; } }
+  return { lum, T: Math.max(150, Math.min(225, Math.round(p97 * 0.84))) };
+}
+
+const r4 = ({ x, y, w, h, open }) => ({ x: round(x), y: round(y), w: round(w), h: round(h), ...(open ? { open: true } : {}) });
 
 export function detect(rgba, W, H, rtl) {
   const N = W * H;
@@ -79,7 +139,6 @@ export function detect(rgba, W, H, rtl) {
   const boxes = found.filter((a, i) => !found.some((b, j) => j !== i && contains(b, a) && (b.w * b.h > a.w * a.h || j < i)));
 
   const panels = findPanels(lum, W, H, T);
-  const r4 = ({ x, y, w, h }) => ({ x: round(x), y: round(y), w: round(w), h: round(h) });
   return { boxes: orderBoxes(boxes, panels, rtl).map(r4), panels: panels.map(r4) };
 }
 
