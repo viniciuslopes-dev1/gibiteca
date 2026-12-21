@@ -10,6 +10,7 @@ import { go } from '../App.jsx';
 import ReaderSettings from './ReaderSettings.jsx';
 import BubbleLayer from './BubbleLayer.jsx';
 import BubbleEditor from './BubbleEditor.jsx';
+import PageCurl from './PageCurl.jsx';
 import { IconBack, IconBubble, IconSliders, IconEdit } from './icons.jsx';
 
 const KEEP = 5; // páginas mantidas em memória ao redor da atual
@@ -110,6 +111,24 @@ export default function Reader({ comicId }) {
   const turning = useRef(false);
   const enterFromEnd = useRef(false);
   const [zoom, setZoom] = useState({ s: 1, x: 0, y: 0 });
+  const [curl, setCurl] = useState(null); // {fold, under, p}: folha virando
+  const curlRaf = useRef(0);
+
+  // anima a folha de p0 até p1 e chama done no fim
+  const animateCurl = useCallback((c, p1, ms, done) => {
+    cancelAnimationFrame(curlRaf.current);
+    const p0 = c.p, t0 = performance.now();
+    const ease = (t) => 1 - Math.pow(1 - t, 3);
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / ms);
+      const p = p0 + (p1 - p0) * ease(t);
+      setCurl({ ...c, p });
+      if (t < 1) curlRaf.current = requestAnimationFrame(step);
+      else done();
+    };
+    curlRaf.current = requestAnimationFrame(step);
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(curlRaf.current), []);
 
   const finishBook = useCallback(async () => {
     setEnd({ next: null });
@@ -135,7 +154,16 @@ export default function Reader({ comicId }) {
     if (target < 0) return;
     enterFromEnd.current = fromEnd;
     setZoom({ s: 1, x: 0, y: 0 });
-    if (settings.animation === 'slide' && mode === 'paged') {
+    if (settings.animation === 'curl' && mode === 'paged' && urls[page] && urls[target]) {
+      turning.current = true;
+      const c = delta > 0 ? { fold: page, under: target, p: 0 } : { fold: target, under: page, p: 1 };
+      setCurl(c);
+      animateCurl(c, delta > 0 ? 1 : 0, 480, () => {
+        setPage(target);
+        setCurl(null);
+        turning.current = false;
+      });
+    } else if (settings.animation === 'slide' && mode === 'paged') {
       const W = stageRef.current?.clientWidth || innerWidth;
       turning.current = true;
       setAnim(true);
@@ -149,7 +177,7 @@ export default function Reader({ comicId }) {
     } else {
       setPage(target);
     }
-  }, [page, count, settings.animation, mode, rtl, finishBook]);
+  }, [page, count, settings.animation, mode, rtl, finishBook, urls, animateCurl]);
 
   const jump = (p) => { setZoom({ s: 1, x: 0, y: 0 }); setPage(clamp(p, 0, count - 1)); };
 
@@ -157,13 +185,19 @@ export default function Reader({ comicId }) {
   const [bubbles, setBubbles] = useState(null); // {page, boxes, panels} | null
   const [bIdx, setBIdx] = useState(-1);
   const [bubbleBusy, setBubbleBusy] = useState(false);
+  const [peek, setPeek] = useState(null); // balão ampliado por toque, fora do modo balão
+  const wantBubbles = bubbleOn || (settings.tapBubbleZoom && mode === 'paged');
+  useEffect(() => { setPeek(null); }, [page, bubbleOn]);
   useEffect(() => {
-    if (!bubbleOn || !book || !comic) { setBubbles(null); return; }
+    if (!wantBubbles || !book || !comic) { setBubbles(null); return; }
     let alive = true;
-    setBubbleBusy(true);
+    setBubbleBusy(bubbleOn);
     setBubbles(null);
-    getBubbles(comic.id, page, () => book.getPageBlob(page), rtl)
+    // fora do modo balão, procura sem pressa (não atrapalha virar a página)
+    const wait = bubbleOn ? Promise.resolve() : new Promise((r) => setTimeout(r, 450));
+    wait.then(() => alive && getBubbles(comic.id, page, () => book.getPageBlob(page), rtl))
       .then((r) => {
+        if (!alive || !r) return;
         if (!alive) return;
         setBubbles({ page, ...r });
         const first = settings.bubbleShowPageFirst ? -1 : 0;
@@ -173,9 +207,9 @@ export default function Reader({ comicId }) {
       .catch(() => alive && setBubbles({ page, boxes: [], panels: [] }))
       .finally(() => alive && setBubbleBusy(false));
     // adianta a próxima página
-    if (page + 1 < count) setTimeout(() => getBubbles(comic.id, page + 1, () => book.getPageBlob(page + 1), rtl).catch(() => {}), 400);
+    if (bubbleOn && page + 1 < count) setTimeout(() => getBubbles(comic.id, page + 1, () => book.getPageBlob(page + 1), rtl).catch(() => {}), 400);
     return () => { alive = false; };
-  }, [bubbleOn, book, comic, page, rtl, count, settings.bubbleShowPageFirst]);
+  }, [wantBubbles, bubbleOn, book, comic, page, rtl, count, settings.bubbleShowPageFirst]);
 
   const bubbleStep = useCallback((dir) => {
     if (bubbleBusy || !bubbles) return;
@@ -194,7 +228,6 @@ export default function Reader({ comicId }) {
   const g = useRef({ pointers: new Map() });
   const lastTap = useRef({ t: 0, x: 0, y: 0, timer: null });
   const live = useRef({});
-  live.current = { page, count, settings, mode, rtl, zoom, bubbleOn, turn, bubbleStep, ui };
 
   const clampZoom = (z) => {
     const el = stageRef.current; if (!el) return z;
@@ -211,13 +244,17 @@ export default function Reader({ comicId }) {
     const forward = (zone === 'right') !== L.rtl; // em mangá, a esquerda avança
 
     if (L.ui) { setUi(false); return; } // com menus abertos, o toque só fecha os menus
+    if (L.peek != null) { setPeek(null); return; } // balão ampliado: o toque fecha
     if (L.bubbleOn) {
       // no modo balão, os menus abrem tocando na faixa de cima (ou segurando o dedo)
       if (zone === 'center' && y < stageRef.current.clientHeight * 0.15) { setUi(true); return; }
       L.bubbleStep(zone !== 'center' && !forward ? -1 : 1);
       return;
     }
-    if (zone === 'center' || !L.settings.tapTurn || L.mode === 'scroll') {
+    // tocou em cima de um balão? amplia ele (a faixa de 10% de cada borda continua virando a página)
+    const hit = hitBubble(x, y, W);
+    if (zone === 'center' || hit >= 0 || !L.settings.tapTurn || L.mode === 'scroll') {
+      const single = () => (hit >= 0 ? setPeek(hit) : setUi((u) => !u));
       if (L.settings.doubleTapZoom && L.mode === 'paged') {
         const lt = lastTap.current;
         if (Date.now() - lt.t < 280 && Math.hypot(x - lt.x, y - lt.y) < 40) {
@@ -226,15 +263,31 @@ export default function Reader({ comicId }) {
           return;
         }
         lt.t = Date.now(); lt.x = x; lt.y = y;
-        lt.timer = setTimeout(() => setUi((u) => !u), 280);
+        lt.timer = setTimeout(single, 280);
         return;
       }
-      setUi((u) => !u);
+      single();
       return;
     }
     setUi(false);
     L.turn(forward ? 1 : -1);
   };
+
+  function hitBubble(x, y, W) {
+    const L = live.current;
+    if (L.bubbleOn || !L.settings.tapBubbleZoom || L.mode !== 'paged' || L.zoom.s > 1) return -1;
+    if (!L.bubbles || L.bubbles.page !== L.page || !L.imgRect) return -1;
+    if (x < W * 0.1 || x > W * 0.9) return -1;
+    const st = stageRef.current.getBoundingClientRect();
+    const r = L.imgRect;
+    const nx = (x + st.left - r.left) / r.width, ny = (y + st.top - r.top) / r.height;
+    const e = 0.012;
+    let best = -1, bestA = Infinity;
+    L.bubbles.boxes.forEach((b, i) => {
+      if (nx >= b.x - e && nx <= b.x + b.w + e && ny >= b.y - e && ny <= b.y + b.h + e && b.w * b.h < bestA) { best = i; bestA = b.w * b.h; }
+    });
+    return best;
+  }
 
   const onPointerDown = (e) => {
     if (editing) return;
@@ -283,6 +336,13 @@ export default function Reader({ comicId }) {
       if (st.dragging) {
         const forwardDrag = (dx < 0) !== L.rtl;
         const atEdge = (forwardDrag && L.page >= L.count - 1) || (!forwardDrag && L.page <= 0);
+        if (L.settings.animation === 'curl') {
+          if (atEdge || turning.current) return;
+          const W = stageRef.current.clientWidth;
+          const k = Math.min(1, Math.abs(dx) / (W * 0.85));
+          setCurl(forwardDrag ? { fold: L.page, under: L.page + 1, p: k } : { fold: L.page - 1, under: L.page, p: 1 - k });
+          return;
+        }
         setDrag(atEdge ? dx * 0.3 : dx);
       }
     }
@@ -306,6 +366,13 @@ export default function Reader({ comicId }) {
       if (Math.abs(dx) > W * 0.18 || Math.abs(v) > 0.45) {
         const forward = (dx < 0) !== L.rtl;
         const target = L.page + (forward ? 1 : -1);
+        if (target >= 0 && target < L.count && L.settings.animation === 'curl') {
+          if (turning.current) return;
+          turning.current = true;
+          const c = L.curl || (forward ? { fold: L.page, under: target, p: 0 } : { fold: target, under: L.page, p: 1 });
+          animateCurl(c, forward ? 1 : 0, 320, () => { setPage(target); setCurl(null); setZoom({ s: 1, x: 0, y: 0 }); turning.current = false; });
+          return;
+        }
         if (target >= 0 && target < L.count) {
           turning.current = true;
           setAnim(true);
@@ -313,7 +380,14 @@ export default function Reader({ comicId }) {
           setTimeout(() => { setAnim(false); setDrag(0); setPage(target); setZoom({ s: 1, x: 0, y: 0 }); turning.current = false; }, 200);
           return;
         }
-        if (target >= L.count) { setAnim(true); setDrag(0); setTimeout(() => setAnim(false), 200); finishBook(); return; }
+        if (target >= L.count) { setCurl(null); setAnim(true); setDrag(0); setTimeout(() => setAnim(false), 200); finishBook(); return; }
+      }
+      if (L.curl && !turning.current) {
+        // não virou: a folha volta a deitar
+        const forward = L.curl.fold === L.page;
+        turning.current = true;
+        animateCurl(L.curl, forward ? 0 : 1, 260, () => { setCurl(null); turning.current = false; });
+        return;
       }
       setAnim(true); setDrag(0); setTimeout(() => setAnim(false), 200);
       return;
@@ -323,7 +397,12 @@ export default function Reader({ comicId }) {
   const onPointerCancel = (e) => {
     const st = g.current;
     st.pointers.delete(e.pointerId);
-    if (st.dragging) { setAnim(true); setDrag(0); setTimeout(() => setAnim(false), 200); st.dragging = false; }
+    if (st.dragging) {
+      st.dragging = false;
+      const c = live.current.curl;
+      if (c && !turning.current) { turning.current = true; animateCurl(c, c.fold === live.current.page ? 0 : 1, 260, () => { setCurl(null); turning.current = false; }); }
+      else { setAnim(true); setDrag(0); setTimeout(() => setAnim(false), 200); }
+    }
     st.pinch = null;
   };
 
@@ -349,6 +428,9 @@ export default function Reader({ comicId }) {
   useLayoutEffect(() => { measure(); }, [measure, urls, settings.fit, drag === 0]);
   useEffect(() => { addEventListener('resize', measure); return () => removeEventListener('resize', measure); }, [measure]);
 
+  // valores atuais para os gestos (handlers leem daqui)
+  live.current = { page, count, settings, mode, rtl, zoom, bubbleOn, turn, bubbleStep, ui, bubbles, peek, imgRect, curl };
+
   // ---------- render ----------
   const bg = { black: '#000', gray: '#1d1d22', white: '#f4f4f4' }[settings.background];
   const title = comic?.title || '';
@@ -372,7 +454,8 @@ export default function Reader({ comicId }) {
     );
   }
 
-  const showBubble = bubbleOn && bubbles?.page === page && bIdx >= 0 && bubbles.boxes[bIdx] && imgRect && drag === 0 && !anim;
+  const showBubble = bubbleOn && bubbles?.page === page && bIdx >= 0 && bubbles.boxes[bIdx] && imgRect && drag === 0 && !anim && !curl;
+  const showPeek = !bubbleOn && peek != null && bubbles?.page === page && bubbles.boxes[peek] && imgRect && drag === 0 && !anim && !curl;
 
   return (
     <div className={`reader fit-${settings.fit}`} style={{ background: bg }}>
@@ -389,6 +472,7 @@ export default function Reader({ comicId }) {
         >
           {[page - 1, page, page + 1].filter((i) => i >= 0 && i < count).map((i) => {
             const off = (i - page) * (rtl ? -1 : 1);
+            if (curl) return null;
             if (settings.animation !== 'slide' && i !== page && drag === 0) return null;
             const current = i === page;
             return (
@@ -411,6 +495,9 @@ export default function Reader({ comicId }) {
               </div>
             );
           })}
+          {curl && (
+            <PageCurl width={stageRef.current?.clientWidth || innerWidth} fold={urls[curl.fold]} under={urls[curl.under]} p={curl.p} rtl={rtl} />
+          )}
         </div>
       )}
 
@@ -424,6 +511,17 @@ export default function Reader({ comicId }) {
           total={bubbles.boxes.length}
           zoom={settings.bubbleZoom}
           dim={settings.bubbleDim}
+        />
+      )}
+      {showPeek && (
+        <BubbleLayer
+          key={`peek:${page}:${peek}`}
+          src={urls[page]}
+          rect={imgRect}
+          box={bubbles.boxes[peek]}
+          zoom={settings.bubbleZoom}
+          dim={settings.bubbleDim * 0.85}
+          showCount={false}
         />
       )}
       {bubbleOn && bubbleBusy && <div className="bubble-busy" aria-label="Procurando balões" />}

@@ -30,9 +30,10 @@ export function ReaderSettingsBody({ settings: s, set, direction, onDirection })
           <Toggle label="Tocar nas laterais vira a página" hint="Toque no meio (ou segure o dedo) mostra os menus" checked={s.tapTurn} onChange={(v) => set({ tapTurn: v })} />
           <Toggle label="Arrastar a folha" hint="Deslize para o lado para virar" checked={s.swipeTurn} onChange={(v) => set({ swipeTurn: v })} />
           <Toggle label="Toque duplo para dar zoom" hint="Também dá para usar pinça com dois dedos" checked={s.doubleTapZoom} onChange={(v) => set({ doubleTapZoom: v })} />
+          <Toggle label="Tocar no balão amplia" hint="Fora do modo balão: toque num balão para ver ele grande, no formato dele. Toque de novo para fechar." checked={s.tapBubbleZoom} onChange={(v) => set({ tapBubbleZoom: v })} />
           <Toggle label="Inverter as laterais" checked={s.invertTap} onChange={(v) => set({ invertTap: v })} />
           <h4>Animação ao virar</h4>
-          <Seg value={s.animation} onChange={(v) => set({ animation: v })} options={[['slide', 'Deslizar'], ['fade', 'Esmaecer'], ['none', 'Nenhuma']]} />
+          <Seg value={s.animation} onChange={(v) => set({ animation: v })} options={[['curl', 'Folha'], ['slide', 'Deslizar'], ['fade', 'Esmaecer'], ['none', 'Nenhuma']]} />
         </>
       )}
       <h4>Sentido de leitura{onDirection ? ' (desta HQ)' : ''}</h4>

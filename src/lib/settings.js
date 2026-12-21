@@ -6,7 +6,7 @@ export const DEFAULT_READER = {
   mode: 'paged',          // 'paged' (página a página) | 'scroll' (rolagem vertical contínua)
   tapTurn: true,          // tocar nas laterais vira a página
   swipeTurn: true,        // arrastar a folha vira a página
-  animation: 'slide',     // 'slide' | 'fade' | 'none'
+  animation: 'curl',      // 'curl' (folha virando) | 'slide' | 'fade' | 'none'
   direction: 'ltr',       // 'ltr' (ocidental) | 'rtl' (mangá)
   fit: 'contain',         // 'contain' (tela) | 'width' (largura) | 'height' (altura)
   invertTap: false,       // inverte as laterais
@@ -14,6 +14,7 @@ export const DEFAULT_READER = {
   keepAwake: true,
   showPageNumber: false,
   doubleTapZoom: true,
+  tapBubbleZoom: true,    // tocar num balão amplia ele (fora do modo balão)
   // modo balão a balão
   bubbleMode: false,
   bubbleZoom: 2.2,
@@ -25,7 +26,8 @@ function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
     if (!saved.v) delete saved.showPageNumber; // v2: tela cheia por padrão
-    return { ...DEFAULT_READER, ...saved, v: 2 };
+    if ((saved.v || 0) < 3) delete saved.animation; // v3: folha virando por padrão
+    return { ...DEFAULT_READER, ...saved, v: 3 };
   }
   catch { return { ...DEFAULT_READER }; }
 }
@@ -35,7 +37,7 @@ let current = load();
 
 export function getReaderSettings() { return current; }
 export function setReaderSettings(patch) {
-  current = { ...current, ...patch, v: 2 };
+  current = { ...current, ...patch, v: 3 };
   localStorage.setItem(KEY, JSON.stringify(current));
   listeners.forEach((l) => l(current));
 }
