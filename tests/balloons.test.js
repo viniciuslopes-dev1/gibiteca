@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dbBoxes, groupLines, balloonsFromLines } from '../src/lib/balloons.js';
+import { bubbleSteps, keepChainsTogether } from '../src/lib/readingOrder.js';
 
 // ---------- página sintética ----------
 function page(W, H, bg = [90, 110, 140]) {
@@ -73,6 +74,25 @@ test('dois balões colados viram dois', () => {
   const lines = [...text(p, 150, 100, 3, 100), ...text(p, 165, 198, 3, 90)];
   const out = balloonsFromLines(p.px, p.W, p.H, lines);
   assert.equal(out.length, 2);
+  // ... mas são a mesma fala: mesmo grupo
+  assert.ok(out[0].g != null && out[0].g === out[1].g);
+});
+
+test('balões separados não viram grupo', () => {
+  const p = page(500, 300);
+  ellipse(p, 120, 150, 90, 50);
+  ellipse(p, 380, 150, 90, 50);
+  const out = balloonsFromLines(p.px, p.W, p.H, [...text(p, 70, 128, 3, 100), ...text(p, 330, 128, 3, 100)]);
+  assert.equal(out.length, 2);
+  assert.ok(out.every((b) => b.g == null));
+});
+
+test('fala encadeada: fica em sequência e vira um passo só', () => {
+  const b = (id, g) => ({ id, g });
+  const ordered = keepChainsTogether([b('a', 1), b('x'), b('c', 1), b('y')]);
+  assert.deepEqual(ordered.map((o) => o.id), ['a', 'c', 'x', 'y']);
+  assert.deepEqual(bubbleSteps(ordered), [[0, 1], [2], [3]]);
+  assert.deepEqual(bubbleSteps(ordered, false), [[0], [1], [2], [3]]);
 });
 
 test('recordatório colorido (magenta, letra branca) é achado', () => {

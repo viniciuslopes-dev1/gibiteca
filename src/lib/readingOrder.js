@@ -27,7 +27,30 @@ export function orderBoxes(boxes, panels, rtl) {
     sortReading(g, rtl);
     result.push(...g);
   });
-  return result;
+  return keepChainsTogether(result);
+}
+
+// Balões da mesma fala (mesmo b.g) ficam em sequência, a partir do primeiro deles.
+export function keepChainsTogether(list) {
+  if (!list.some((b) => b.g != null)) return list;
+  const out = [], done = new Set();
+  for (const b of list) {
+    if (done.has(b)) continue;
+    if (b.g == null) { out.push(b); continue; }
+    for (const c of list) if (c.g === b.g && !done.has(c)) { out.push(c); done.add(c); }
+  }
+  return out;
+}
+
+// Passos do modo balão: cada passo é um balão, ou uma fala encadeada inteira.
+export function bubbleSteps(boxes, together = true) {
+  const steps = [];
+  boxes.forEach((b, i) => {
+    const last = steps[steps.length - 1];
+    if (together && b.g != null && last && boxes[last[0]].g === b.g) last.push(i);
+    else steps.push([i]);
+  });
+  return steps;
 }
 
 function sortReading(items, rtl) {

@@ -56,6 +56,7 @@ export function ReaderSettingsBody({ settings: s, set, direction, onDirection, o
 
       <h4>Balão a balão</h4>
       <Toggle label="Ler balão a balão" hint="Cada toque amplia o próximo balão. Lateral de trás volta. Para abrir os menus, toque no topo da tela ou segure o dedo." checked={s.bubbleMode} onChange={(v) => set({ bubbleMode: v })} />
+      <Toggle label="Juntar balões da mesma fala" hint="Balões colados ou encadeados (a mesma conversa em 2 ou 3 balões) aparecem juntos, num toque só" checked={s.bubbleTogether} onChange={(v) => set({ bubbleTogether: v })} />
       <Toggle label="Ver a página inteira antes" hint="O primeiro toque em cada página mostra a arte; depois vêm os balões" checked={s.bubbleShowPageFirst} onChange={(v) => set({ bubbleShowPageFirst: v })} />
       <label className="range-row">
         <span>Tamanho do balão ampliado <b>{s.bubbleZoom.toFixed(1)}×</b></span>

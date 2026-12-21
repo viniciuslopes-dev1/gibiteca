@@ -192,7 +192,7 @@ export function balloonsFromLines(rgba, W, H, lines) {
       // balão é cheio: a mancha ocupa boa parte da caixa (fora as letras).
       // Mancha rala = textura da arte que por acaso tem a cor do fundo.
       if (fillRatio(owner, W, r.rid, box, part.blocks) < 0.55) for (const b of part.blocks) out.push(finalize(padBox(b), [b], true));
-      else out.push(finalize(box, part.blocks, false));
+      else out.push({ ...finalize(box, part.blocks, false), rid: r.rid });
     }
   }
 
@@ -231,9 +231,11 @@ export function balloonsFromLines(rgba, W, H, lines) {
   // caixas contidas em outras (balão dentro de balão = mesmo balão)
   // (só para texto solto: cada balão fechado veio do seu próprio texto)
   const res = kept.filter((a, i) => !(a.open && kept.some((b, j) => j !== i && inside(a, b) && (area(b) > area(a) || j < i))));
-  return res.map((o) => ({
+  const groups = chainGroups(res);
+  return res.map((o, i) => ({
     x: o.x0 / W, y: o.y0 / H, w: (o.x1 - o.x0) / W, h: (o.y1 - o.y0) / H,
     ...(o.open ? { open: true } : {}),
+    ...(groups[i] != null ? { g: groups[i] } : {}),
   }));
 }
 
@@ -327,6 +329,43 @@ function coreOf(l) {
   const cy0 = l.cy0 ?? l.y0 + (l.y1 - l.y0) * 0.3, cy1 = l.cy1 ?? l.y1 - (l.y1 - l.y0) * 0.3;
   const d = (cy0 - l.y0 + l.y1 - cy1) / 2;
   return { x0: l.x0 + d, y0: cy0, x1: l.x1 - d, y1: cy1 };
+}
+
+// Balões encadeados (a mesma fala em 2, 3 balões): os que saíram da mesma
+// mancha (colados) ou que se encostam, com o mesmo papel. Devolve o número do
+// grupo de cada caixa (só para grupos com mais de um balão).
+function chainGroups(list) {
+  const n = list.length;
+  const parent = list.map((_, i) => i);
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const ch = list.map((o) => {
+    const ls = o.blocks.flatMap((b) => b.lines);
+    return ls.reduce((t, l) => t + (l.cy1 ?? l.y1) - (l.cy0 ?? l.y0), 0) / Math.max(1, ls.length);
+  });
+  const bg = (o) => o.blocks[0].bg;
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+    const A = list[a], B = list[b];
+    if (A.open || B.open) continue;
+    let same = A.rid != null && A.rid === B.rid;
+    if (!same) {
+      const gx = Math.max(A.x0, B.x0) - Math.min(A.x1, B.x1), gy = Math.max(A.y0, B.y0) - Math.min(A.y1, B.y1);
+      const lim = Math.max(3, Math.min(ch[a], ch[b]) * 0.6);
+      const p = bg(A), q = bg(B);
+      const sameColor = Math.max(Math.abs(p.r - q.r), Math.abs(p.g - q.g), Math.abs(p.b - q.b)) < 30;
+      // encostam (as caixas se tocam ou quase) e um está mais ou menos em cima do outro
+      same = sameColor && gx <= lim && gy <= lim && (gx < 0 || gy < 0);
+    }
+    if (same) parent[find(b)] = find(a);
+  }
+  const size = new Map();
+  for (let i = 0; i < n; i++) size.set(find(i), (size.get(find(i)) || 0) + 1);
+  const ids = new Map();
+  return list.map((_, i) => {
+    const r = find(i);
+    if (size.get(r) < 2) return null;
+    if (!ids.has(r)) ids.set(r, ids.size + 1);
+    return ids.get(r);
+  });
 }
 
 function openRegion(b) { return { blocks: [b], leaked: true }; }

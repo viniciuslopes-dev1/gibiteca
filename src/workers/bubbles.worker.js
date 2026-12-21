@@ -77,7 +77,7 @@ function luminance(rgba, W, H) {
   return { lum, T: Math.max(150, Math.min(225, Math.round(p97 * 0.84))) };
 }
 
-const r4 = ({ x, y, w, h, open }) => ({ x: round(x), y: round(y), w: round(w), h: round(h), ...(open ? { open: true } : {}) });
+const r4 = ({ x, y, w, h, open, g }) => ({ x: round(x), y: round(y), w: round(w), h: round(h), ...(open ? { open: true } : {}), ...(g != null ? { g } : {}) });
 
 export function detect(rgba, W, H, rtl) {
   const N = W * H;
