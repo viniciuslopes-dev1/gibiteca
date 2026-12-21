@@ -6,7 +6,7 @@ import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 
 // Versão do detector. Detecções salvas com versão menor (e não editadas à mão)
 // são refeitas na hora de abrir a página.
-export const DETECT_VERSION = 2;
+export const DETECT_VERSION = 3; // 3: contorno exato (s) e falas encadeadas (g)
 const urls = () => ({ model: new URL(modelUrl, location.href).href, wasm: new URL(wasmUrl, location.href).href });
 
 let worker = null;

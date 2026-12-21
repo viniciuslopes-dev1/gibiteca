@@ -4,6 +4,7 @@ import { getCachedFile, getMisc, setMisc } from '../lib/cache.js';
 import { openBook } from '../lib/formats.js';
 import { getBubbles } from '../lib/bubbles.js';
 import { bubbleSteps } from '../lib/readingOrder.js';
+import { panelZoom, nextPanel } from '../lib/panelView.js';
 import { useReaderSettings } from '../lib/settings.js';
 import { neighbors } from '../lib/neighbors.js';
 import { comicPlace } from '../lib/order.js';
@@ -12,7 +13,7 @@ import ReaderSettings from './ReaderSettings.jsx';
 import BubbleLayer from './BubbleLayer.jsx';
 import BubbleEditor from './BubbleEditor.jsx';
 import PageCurl from './PageCurl.jsx';
-import { IconBack, IconBubble, IconSliders, IconEdit } from './icons.jsx';
+import { IconBack, IconBubble, IconPanels, IconSliders, IconEdit } from './icons.jsx';
 import PageScrubber from './PageScrubber.jsx';
 import TapGuide from './TapGuide.jsx';
 
@@ -35,7 +36,9 @@ export default function Reader({ comicId }) {
 
   const rtl = (comic?.reading_dir || settings.direction) === 'rtl';
   const bubbleOn = settings.bubbleMode;
-  const mode = bubbleOn ? 'paged' : settings.mode;
+  const panelOn = settings.panelMode && !bubbleOn; // quadro a quadro
+  const guided = bubbleOn || panelOn;
+  const mode = guided ? 'paged' : settings.mode;
   const count = book?.pageCount || 0;
 
   // ---------- abrir a HQ ----------
@@ -188,16 +191,16 @@ export default function Reader({ comicId }) {
   const steps = useMemo(() => (bubbles ? bubbleSteps(bubbles.boxes, together) : []), [bubbles, together]);
   const [bubbleBusy, setBubbleBusy] = useState(false);
   const [peek, setPeek] = useState(null); // balão ampliado por toque, fora do modo balão
-  const wantBubbles = bubbleOn || (settings.tapBubbleZoom && mode === 'paged');
-  useEffect(() => { setPeek(null); }, [page, bubbleOn]);
+  const wantBubbles = guided || (settings.tapBubbleZoom && mode === 'paged');
+  useEffect(() => { setPeek(null); }, [page, guided]);
   useEffect(() => {
     if (!wantBubbles || !book || !comic) { setBubbles(null); return; }
     let alive = true;
-    setBubbleBusy(bubbleOn);
+    setBubbleBusy(guided);
     setBubbles(null);
     // fora do modo balão, procura sem pressa (não atrapalha virar a página)
     let waitT, nextT;
-    const wait = bubbleOn ? Promise.resolve() : new Promise((r) => { waitT = setTimeout(r, 1200); });
+    const wait = guided ? Promise.resolve() : new Promise((r) => { waitT = setTimeout(r, 1200); });
     wait.then(() => alive && getBubbles(comic.id, page, () => book.getPageBlob(page), rtl))
       .then((r) => {
         if (!alive || !r) return;
@@ -205,14 +208,16 @@ export default function Reader({ comicId }) {
         const first = settings.bubbleShowPageFirst ? -1 : 0;
         const ns = bubbleSteps(r.boxes, together).length;
         setBIdx(enterFromEnd.current ? ns - 1 : Math.min(first, ns - 1));
+        const np = Math.max(1, r.panels?.length || 0);
+        setPIdx(enterFromEnd.current ? np - 1 : first);
         enterFromEnd.current = false;
       })
       .catch(() => alive && setBubbles({ page, boxes: [], panels: [] }))
       .finally(() => alive && setBubbleBusy(false));
     // adianta a próxima página
-    if (bubbleOn && page + 1 < count) nextT = setTimeout(() => getBubbles(comic.id, page + 1, () => book.getPageBlob(page + 1), rtl).catch(() => {}), 400);
+    if (guided && page + 1 < count) nextT = setTimeout(() => getBubbles(comic.id, page + 1, () => book.getPageBlob(page + 1), rtl).catch(() => {}), 400);
     return () => { alive = false; clearTimeout(waitT); clearTimeout(nextT); };
-  }, [wantBubbles, bubbleOn, book, comic, page, rtl, count, settings.bubbleShowPageFirst, together]);
+  }, [wantBubbles, guided, book, comic, page, rtl, count, settings.bubbleShowPageFirst, together]);
 
   const bubbleStep = useCallback((dir) => {
     if (bubbleBusy || !bubbles) return;
@@ -250,8 +255,9 @@ export default function Reader({ comicId }) {
     if (L.peek != null) { setPeek(null); return; } // balão ampliado: o toque fecha
     // a faixa de cima (no meio) sempre abre os menus, mesmo em cima de um balão
     if (zone === 'center' && y < stageRef.current.clientHeight * 0.15) { setUi(true); return; }
-    if (L.bubbleOn) {
-      L.bubbleStep(zone !== 'center' && !forward ? -1 : 1);
+    if (L.guided) {
+      const dir = zone !== 'center' && !forward ? -1 : 1;
+      L.bubbleOn ? L.bubbleStep(dir) : L.panelStep(dir);
       return;
     }
     // tocou em cima de um balão? amplia ele (a faixa de 10% de cada borda continua virando a página)
@@ -278,7 +284,7 @@ export default function Reader({ comicId }) {
 
   function hitBubble(x, y, W) {
     const L = live.current;
-    if (L.bubbleOn || !L.settings.tapBubbleZoom || L.mode !== 'paged' || L.zoom.s > 1) return -1;
+    if (L.guided || !L.settings.tapBubbleZoom || L.mode !== 'paged' || L.zoom.s > 1) return -1;
     if (!L.bubbles || L.bubbles.page !== L.page || !L.imgRect) return -1;
     if (x < W * 0.1 || x > W * 0.9) return -1;
     const st = stageRef.current.getBoundingClientRect();
@@ -303,7 +309,7 @@ export default function Reader({ comicId }) {
       st.moved = false; st.dragging = false; st.zoom0 = live.current.zoom; st.long = false;
       clearTimeout(st.longTimer);
       st.longTimer = setTimeout(() => { if (!st.moved && st.pointers.size === 1) { st.long = true; setUi((u) => !u); } }, 550);
-    } else if (st.pointers.size === 2 && live.current.mode === 'paged' && !live.current.bubbleOn) {
+    } else if (st.pointers.size === 2 && live.current.mode === 'paged' && !live.current.guided) {
       const [a, b] = [...st.pointers.values()];
       st.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, z: live.current.zoom };
       st.dragging = false; st.moved = true; setDrag(0);
@@ -330,11 +336,11 @@ export default function Reader({ comicId }) {
     const dx = p.x - st.start.x, dy = p.y - st.start.y;
     if (!st.moved && Math.hypot(dx, dy) > 10) { st.moved = true; clearTimeout(st.longTimer); }
     if (!st.moved) return;
-    if (L.zoom.s > 1) {
+    if (L.zoom.s > 1 && !L.guided) {
       setZoom(clampZoom({ s: st.zoom0.s, x: st.zoom0.x + dx, y: st.zoom0.y + dy }));
       return;
     }
-    if (L.mode === 'paged' && L.settings.swipeTurn && !L.bubbleOn) {
+    if (L.mode === 'paged' && L.settings.swipeTurn && !L.guided) {
       if (!st.dragging && Math.abs(dx) > Math.abs(dy) * 1.2) st.dragging = true;
       if (st.dragging) {
         const forwardDrag = (dx < 0) !== L.rtl;
@@ -413,8 +419,9 @@ export default function Reader({ comicId }) {
   useEffect(() => {
     const onKey = (e) => {
       const L = live.current;
-      if (e.key === 'ArrowRight' || e.key === ' ') L.bubbleOn ? L.bubbleStep(L.rtl ? -1 : 1) : L.turn(L.rtl ? -1 : 1);
-      else if (e.key === 'ArrowLeft') L.bubbleOn ? L.bubbleStep(L.rtl ? 1 : -1) : L.turn(L.rtl ? 1 : -1);
+      const step = L.bubbleOn ? L.bubbleStep : L.guided ? L.panelStep : L.turn;
+      if (e.key === 'ArrowRight' || e.key === ' ') step(L.rtl ? -1 : 1);
+      else if (e.key === 'ArrowLeft') step(L.rtl ? 1 : -1);
       else if (e.key === 'Escape') go('/');
     };
     addEventListener('keydown', onKey);
@@ -428,11 +435,40 @@ export default function Reader({ comicId }) {
     const el = imgRefs.current[page];
     if (el && el.naturalWidth) setImgRect(el.getBoundingClientRect());
   }, [page]);
-  useLayoutEffect(() => { measure(); }, [measure, urls, settings.fit, drag === 0]);
+  useLayoutEffect(() => { measure(); }, [measure, urls, settings.fit, drag === 0, zoom.s === 1]);
   useEffect(() => { addEventListener('resize', measure); return () => removeEventListener('resize', measure); }, [measure]);
 
+  // ---------- quadro a quadro ----------
+  const [pIdx, setPIdx] = useState(-1); // -1 = página inteira
+  const panels = useMemo(() => {
+    const list = bubbles?.page === page ? bubbles.panels || [] : [];
+    return list.length ? list : [{ x: 0, y: 0, w: 1, h: 1 }];
+  }, [bubbles, page]);
+  const panelStep = useCallback((dir) => {
+    if (bubbleBusy || !bubbles) { if (!bubbleBusy) turn(dir, dir < 0); return; }
+    const t = nextPanel(pIdx, panels.length, dir, settings.bubbleShowPageFirst);
+    if (t == null) turn(dir, dir < 0);
+    else setPIdx(t);
+  }, [bubbleBusy, bubbles, panels, pIdx, settings.bubbleShowPageFirst, turn]);
+  const [frame, setFrame] = useState(null); // quadro na tela (para escurecer o resto)
+  useLayoutEffect(() => {
+    if (!panelOn) { setFrame(null); return; }
+    const el = imgRefs.current[page], st = stageRef.current;
+    if (curl || !el || !st || !el.naturalWidth || bubbles?.page !== page || pIdx < 0 || !panels[pIdx]) {
+      setFrame(null);
+      if (!curl) setZoom((z) => (z.s === 1 && !z.x && !z.y ? z : { s: 1, x: 0, y: 0 }));
+      return;
+    }
+    const base = { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
+    const z = panelZoom(panels[pIdx], base, st.clientWidth, st.clientHeight);
+    setZoom({ s: z.s, x: z.x, y: z.y });
+    setFrame(z.frame);
+  }, [panelOn, page, pIdx, panels, bubbles, curl, imgRect]);
+  // ao sair do modo, volta a página inteira
+  useEffect(() => { if (!panelOn) setZoom({ s: 1, x: 0, y: 0 }); }, [panelOn]);
+
   // valores atuais para os gestos (handlers leem daqui)
-  live.current = { page, count, settings, mode, rtl, zoom, bubbleOn, turn, bubbleStep, ui, bubbles, peek, imgRect, curl };
+  live.current = { page, count, settings, mode, rtl, zoom, bubbleOn, guided, turn, bubbleStep, panelStep, ui, bubbles, peek, imgRect, curl };
 
   // ---------- render ----------
   const bg = { black: '#000', gray: '#1d1d22', white: '#f4f4f4' }[settings.background];
@@ -469,7 +505,7 @@ export default function Reader({ comicId }) {
       ) : (
         <div
           ref={stageRef}
-          className={'stage' + (zoom.s > 1 ? ' zoomed' : '')}
+          className={'stage' + (zoom.s > 1 ? ' zoomed' : '') + (panelOn ? ' guided' : '')}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -529,7 +565,13 @@ export default function Reader({ comicId }) {
           showCount={false}
         />
       )}
-      {bubbleOn && bubbleBusy && <div className="bubble-busy" aria-label="Procurando balões" />}
+      {panelOn && frame && drag === 0 && !curl && (
+        <>
+          <div className="panel-frame" style={{ left: frame.left, top: frame.top, width: frame.width, height: frame.height, '--panel-shade': bg }} aria-hidden="true" />
+          <div className="bubble-count">{pIdx + 1} / {panels.length}</div>
+        </>
+      )}
+      {guided && bubbleBusy && <div className="bubble-busy" aria-label={bubbleOn ? 'Procurando balões' : 'Procurando quadros'} />}
       {bubbleOn && !bubbleBusy && bubbles?.page === page && bubbles.boxes.length === 0 && ui && <div className="bubble-status">Nenhum balão nesta página</div>}
 
       {/* barras */}
@@ -540,7 +582,8 @@ export default function Reader({ comicId }) {
           {place && <small>{place}</small>}
         </div>
         {bubbleOn && <button className="icon-btn" onClick={() => setEditing(true)} aria-label="Editar balões"><IconEdit /></button>}
-        <button className={'icon-btn' + (bubbleOn ? ' active' : '')} onClick={() => setSettings({ bubbleMode: !bubbleOn })} aria-label="Modo balão a balão"><IconBubble /></button>
+        <button className={'icon-btn' + (panelOn ? ' active' : '')} onClick={() => setSettings({ panelMode: !panelOn, bubbleMode: false })} aria-label="Ler quadro a quadro" aria-pressed={panelOn}><IconPanels /></button>
+        <button className={'icon-btn' + (bubbleOn ? ' active' : '')} onClick={() => setSettings({ bubbleMode: !bubbleOn, panelMode: false })} aria-label="Modo balão a balão" aria-pressed={bubbleOn}><IconBubble /></button>
         <button className="icon-btn" onClick={() => setPanel('settings')} aria-label="Ajustes de leitura"><IconSliders /></button>
       </div>
       <PageScrubber
@@ -555,7 +598,7 @@ export default function Reader({ comicId }) {
       />
       {settings.warm > 0 && <div className="reader-light warm" style={{ opacity: settings.warm }} aria-hidden="true" />}
       {light < 1 && <div className="reader-light dim" style={{ opacity: 1 - light }} aria-hidden="true" />}
-      {mode === 'paged' && !bubbleOn && (showGuide || !settings.tapGuideSeen) && (
+      {mode === 'paged' && !guided && (showGuide || !settings.tapGuideSeen) && (
         <TapGuide
           rtl={rtl}
           invert={settings.invertTap}

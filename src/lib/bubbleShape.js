@@ -136,6 +136,9 @@ export function shapeFromPixels(px, W, H, inner) {
   let filled = 0;
   for (let i = 0; i < N; i++) if (!out[i]) { m[i] = 1; filled++; }
   if (filled > N * 0.97) return null;
+  // nunca corta o texto: a caixa detectada entra inteira
+  for (let y = Math.max(0, Math.floor(inner.y * H)); y < Math.min(H, Math.ceil((inner.y + inner.h) * H)); y++)
+    for (let x = Math.max(0, Math.floor(inner.x * W)); x < Math.min(W, Math.ceil((inner.x + inner.w) * W)); x++) m[y * W + x] = 1;
 
   // engorda: devolve a erosão e inclui o traço do contorno
   // só cresce sobre pixels escuros (o traço), para não trazer junto a arte de fora

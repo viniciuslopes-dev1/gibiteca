@@ -15,8 +15,9 @@
 import { orderBoxes } from '../lib/readingOrder.js';
 import { balloonsFromLines } from '../lib/balloons.js';
 import { createTextDetector } from '../lib/textDetector.js';
+import { findPanelBoxes, orderPanels } from '../lib/panels.js';
 
-export const ENGINE_VERSION = 2;
+export const ENGINE_VERSION = 3;
 
 let detector = null; // Promise<{detect}> | null
 async function getDetector(urls) {
@@ -59,25 +60,13 @@ if (typeof self !== 'undefined' && typeof window === 'undefined') self.onmessage
 export async function detectWithText(det, rgba, W, H, rtl) {
   const lines = await det.detect(rgba, W, H);
   const boxes = balloonsFromLines(rgba, W, H, lines);
-  const lum = luminance(rgba, W, H);
-  const panels = findPanels(lum.lum, W, H, lum.T);
+  // quadros: o papel da página espalhado pelas calhas (balões fora, para não grudar quadros)
+  const px = boxes.filter((b) => !b.open).map((b) => ({ x0: b.x * W, y0: b.y * H, x1: (b.x + b.w) * W, y1: (b.y + b.h) * H }));
+  const panels = orderPanels(findPanelBoxes(rgba, W, H, px), rtl);
   return { boxes: orderBoxes(boxes, panels, rtl).map(r4), panels: panels.map(r4), engine: ENGINE_VERSION };
 }
 
-function luminance(rgba, W, H) {
-  const N = W * H;
-  const lum = new Uint8Array(N);
-  const hist = new Uint32Array(256);
-  for (let i = 0, j = 0; i < N; i++, j += 4) {
-    lum[i] = (rgba[j] * 299 + rgba[j + 1] * 587 + rgba[j + 2] * 114) / 1000;
-    hist[lum[i]]++;
-  }
-  let acc = 0, p97 = 255;
-  for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= N * 0.03) { p97 = v; break; } }
-  return { lum, T: Math.max(150, Math.min(225, Math.round(p97 * 0.84))) };
-}
-
-const r4 = ({ x, y, w, h, open, g }) => ({ x: round(x), y: round(y), w: round(w), h: round(h), ...(open ? { open: true } : {}), ...(g != null ? { g } : {}) });
+const r4 = ({ x, y, w, h, open, g, s }) => ({ x: round(x), y: round(y), w: round(w), h: round(h), ...(open ? { open: true } : {}), ...(g != null ? { g } : {}), ...(s ? { s } : {}) });
 
 export function detect(rgba, W, H, rtl) {
   const N = W * H;

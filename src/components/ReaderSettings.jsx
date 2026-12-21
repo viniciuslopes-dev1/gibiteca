@@ -54,10 +54,11 @@ export function ReaderSettingsBody({ settings: s, set, direction, onDirection, o
       <Toggle label="Mostrar número da página" checked={s.showPageNumber} onChange={(v) => set({ showPageNumber: v })} />
       <Toggle label="Manter a tela ligada" checked={s.keepAwake} onChange={(v) => set({ keepAwake: v })} />
 
-      <h4>Balão a balão</h4>
-      <Toggle label="Ler balão a balão" hint="Cada toque amplia o próximo balão. Lateral de trás volta. Para abrir os menus, toque no topo da tela ou segure o dedo." checked={s.bubbleMode} onChange={(v) => set({ bubbleMode: v })} />
+      <h4>Leitura guiada</h4>
+      <Toggle label="Ler quadro a quadro" hint="Cada toque leva ao próximo quadro, na ordem de leitura. Lateral de trás volta. Depois do último quadro, vira a página." checked={s.panelMode && !s.bubbleMode} onChange={(v) => set({ panelMode: v, bubbleMode: v ? false : s.bubbleMode })} />
+      <Toggle label="Ler balão a balão" hint="Cada toque amplia o próximo balão. Lateral de trás volta. Para abrir os menus, toque no topo da tela ou segure o dedo." checked={s.bubbleMode} onChange={(v) => set({ bubbleMode: v, panelMode: v ? false : s.panelMode })} />
       <Toggle label="Juntar balões da mesma fala" hint="Balões colados ou encadeados (a mesma conversa em 2 ou 3 balões) aparecem juntos, num toque só" checked={s.bubbleTogether} onChange={(v) => set({ bubbleTogether: v })} />
-      <Toggle label="Ver a página inteira antes" hint="O primeiro toque em cada página mostra a arte; depois vêm os balões" checked={s.bubbleShowPageFirst} onChange={(v) => set({ bubbleShowPageFirst: v })} />
+      <Toggle label="Ver a página inteira antes" hint="O primeiro toque em cada página mostra a arte; depois vêm os balões ou os quadros" checked={s.bubbleShowPageFirst} onChange={(v) => set({ bubbleShowPageFirst: v })} />
       <label className="range-row">
         <span>Tamanho do balão ampliado <b>{s.bubbleZoom.toFixed(1)}×</b></span>
         <input type="range" min={1.3} max={3.5} step={0.1} value={s.bubbleZoom} onChange={(e) => set({ bubbleZoom: Number(e.target.value) })} />

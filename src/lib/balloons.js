@@ -11,6 +11,7 @@
 //  5. texto sem fundo liso (onomatopeia, título no meio da arte) vira caixa só
 //     em volta do texto, e onomatopeia grande e solta é descartada.
 // Tudo puro (sem DOM), para rodar no worker e nos testes.
+import { balloonPolygon } from './balloonOutline.js';
 
 // ---------- pós-processamento do DB (mapa de probabilidade -> linhas) ----------
 // prob: Float32Array w*h (0..1). Devolve caixas no espaço do mapa.
@@ -146,34 +147,38 @@ export function balloonsFromLines(rgba, W, H, lines) {
     const wx0 = Math.max(0, Math.floor(b.x0 - m)), wy0 = Math.max(0, Math.floor(b.y0 - m));
     const wx1 = Math.min(W - 1, Math.ceil(b.x1 + m)), wy1 = Math.min(H - 1, Math.ceil(b.y1 + m));
     const rid = regions.length;
-    const tol = b.bg.flat ? 24 : 30; // apertado: o fundo do quadro pode ser quase branco
-    let sp = 0, area = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, edge = 0;
-    for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) {
-      const i = y * W + x;
-      if (owner[i] < 0 && near(rgba, i, b.bg, tol)) { owner[i] = rid; stack[sp++] = i; }
-    }
-    while (sp) {
-      const i = stack[--sp];
-      const x = i % W, y = (i / W) | 0;
-      area++;
-      if (x < x0) x0 = x; if (x > x1) x1 = x;
-      if (y < y0) y0 = y; if (y > y1) y1 = y;
-      if (x === wx0 || x === wx1 || y === wy0 || y === wy1) { edge++; continue; }
-      if (owner[i - 1] < 0 && near(rgba, i - 1, b.bg, tol)) { owner[i - 1] = rid; stack[sp++] = i - 1; }
-      if (owner[i + 1] < 0 && near(rgba, i + 1, b.bg, tol)) { owner[i + 1] = rid; stack[sp++] = i + 1; }
-      if (owner[i - W] < 0 && near(rgba, i - W, b.bg, tol)) { owner[i - W] = rid; stack[sp++] = i - W; }
-      if (owner[i + W] < 0 && near(rgba, i + W, b.bg, tol)) { owner[i + W] = rid; stack[sp++] = i + W; }
-    }
-    // vazou pela janela (texto solto na arte, balão aberto) -> caixa do texto
     const perim = 2 * (wx1 - wx0 + wy1 - wy0);
     const touchesPageEdge = wx0 === 0 || wy0 === 0 || wx1 === W - 1 || wy1 === H - 1;
-    const leaked = edge > perim * (touchesPageEdge ? 0.25 : 0.06);
-    if (leaked) {
+    const flood = (tol) => {
+      let sp = 0, area = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, edge = 0;
+      for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) {
+        const i = y * W + x;
+        if (owner[i] < 0 && near(rgba, i, b.bg, tol)) { owner[i] = rid; stack[sp++] = i; }
+      }
+      while (sp) {
+        const i = stack[--sp];
+        const x = i % W, y = (i / W) | 0;
+        area++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x === wx0 || x === wx1 || y === wy0 || y === wy1) { edge++; continue; }
+        if (owner[i - 1] < 0 && near(rgba, i - 1, b.bg, tol)) { owner[i - 1] = rid; stack[sp++] = i - 1; }
+        if (owner[i + 1] < 0 && near(rgba, i + 1, b.bg, tol)) { owner[i + 1] = rid; stack[sp++] = i + 1; }
+        if (owner[i - W] < 0 && near(rgba, i - W, b.bg, tol)) { owner[i - W] = rid; stack[sp++] = i - W; }
+        if (owner[i + W] < 0 && near(rgba, i + W, b.bg, tol)) { owner[i + W] = rid; stack[sp++] = i + W; }
+      }
+      // vazou pela janela (texto solto na arte, balão aberto)?
+      const leaked = edge > perim * (touchesPageEdge ? 0.25 : 0.06);
       // devolve os pixels para não grudar blocos vizinhos por engano
-      clearRegion(owner, W, rid, x0, y0, x1, y1);
-      regions.push(openRegion(b));
-      continue;
-    }
+      if (leaked) clearRegion(owner, W, rid, x0, y0, x1, y1);
+      return { leaked, area, x0, y0, x1, y1 };
+    };
+    // tolerância apertada: o fundo do quadro pode ser quase branco; se vazar
+    // (brilho, degradê encostado no balão), tenta de novo mais apertado
+    let f = flood(b.bg.flat ? 24 : 30);
+    if (f.leaked) f = flood(12);
+    if (f.leaked) { regions.push(openRegion(b)); continue; }
+    const { area, x0, y0, x1, y1 } = f;
     regions.push({ blocks: [b], x0, y0, x1: x1 + 1, y1: y1 + 1, area, leaked: false, rid });
   }
 
@@ -192,7 +197,7 @@ export function balloonsFromLines(rgba, W, H, lines) {
       // balão é cheio: a mancha ocupa boa parte da caixa (fora as letras).
       // Mancha rala = textura da arte que por acaso tem a cor do fundo.
       if (fillRatio(owner, W, r.rid, box, part.blocks) < 0.55) for (const b of part.blocks) out.push(finalize(padBox(b), [b], true));
-      else out.push({ ...finalize(box, part.blocks, false), rid: r.rid });
+      else out.push({ ...finalize(box, part.blocks, false), rid: r.rid, mine });
     }
   }
 
@@ -232,10 +237,30 @@ export function balloonsFromLines(rgba, W, H, lines) {
   // (só para texto solto: cada balão fechado veio do seu próprio texto)
   const res = kept.filter((a, i) => !(a.open && kept.some((b, j) => j !== i && inside(a, b) && (area(b) > area(a) || j < i))));
   const groups = chainGroups(res);
+  // contorno exato de cada balão fechado (o leitor recorta por ele)
+  for (const o of res) {
+    if (o.open || o.rid == null) continue;
+    const ls = o.blocks.flatMap((b) => b.lines);
+    const ch = ls.reduce((t, l) => t + (l.cy1 ?? l.y1) - (l.cy0 ?? l.y0), 0) / Math.max(1, ls.length);
+    const text = { x0: Math.min(...o.blocks.map((b) => b.x0)), y0: Math.min(...o.blocks.map((b) => b.y0)), x1: Math.max(...o.blocks.map((b) => b.x1)), y1: Math.max(...o.blocks.map((b) => b.y1)) };
+    const rid = o.rid, mine = o.mine;
+    const cores = ls.map((l) => l.core).filter(Boolean);
+    const poly = balloonPolygon((x, y) => owner[y * W + x] === rid && (!mine || mine(x, y)), W, H, o, text, ch, cores);
+    if (!poly) continue;
+    o.shape = poly;
+    // a caixa passa a ser a do contorno (com o traço), sem perder o texto
+    let px0 = Infinity, py0 = Infinity, px1 = -Infinity, py1 = -Infinity;
+    for (const [x, y] of poly) { px0 = Math.min(px0, x); py0 = Math.min(py0, y); px1 = Math.max(px1, x); py1 = Math.max(py1, y); }
+    o.x0 = Math.max(0, Math.min(px0, text.x0)); o.y0 = Math.max(0, Math.min(py0, text.y0));
+    o.x1 = Math.min(W, Math.max(px1, text.x1)); o.y1 = Math.min(H, Math.max(py1, text.y1));
+  }
+  const r5 = (v) => Math.round(v * 1e4) / 1e4;
   return res.map((o, i) => ({
     x: o.x0 / W, y: o.y0 / H, w: (o.x1 - o.x0) / W, h: (o.y1 - o.y0) / H,
     ...(o.open ? { open: true } : {}),
     ...(groups[i] != null ? { g: groups[i] } : {}),
+    // contorno em coordenadas da página (0..1), [x, y, x, y, ...]
+    ...(o.shape ? { s: o.shape.flatMap(([x, y]) => [r5(x / W), r5(y / H)]) } : {}),
   }));
 }
 
@@ -395,7 +420,7 @@ function inside(a, b) {
 }
 
 function clearRegion(owner, W, rid, x0, y0, x1, y1) {
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (owner[y * W + x] === rid) owner[y * W + x] = -2;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (owner[y * W + x] === rid) owner[y * W + x] = -1;
 }
 
 function near(rgba, i, c, tol) {
