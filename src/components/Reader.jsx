@@ -18,7 +18,6 @@ import TapGuide from './TapGuide.jsx';
 
 const KEEP = 5; // páginas mantidas em memória ao redor da atual
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export default function Reader({ comicId }) {
   const [settings, setSettings] = useReaderSettings();
@@ -155,7 +154,7 @@ export default function Reader({ comicId }) {
     if (target < 0) return;
     enterFromEnd.current = fromEnd;
     setZoom({ s: 1, x: 0, y: 0 });
-    if (settings.animation === 'curl' && mode === 'paged' && urls[page] && urls[target] && !reducedMotion()) {
+    if (settings.animation === 'curl' && mode === 'paged' && urls[page] && urls[target]) {
       turning.current = true;
       const c = delta > 0 ? { fold: page, under: target, p: 0 } : { fold: target, under: page, p: 1 };
       setCurl(c);
@@ -197,11 +196,11 @@ export default function Reader({ comicId }) {
     setBubbleBusy(bubbleOn);
     setBubbles(null);
     // fora do modo balão, procura sem pressa (não atrapalha virar a página)
-    const wait = bubbleOn ? Promise.resolve() : new Promise((r) => setTimeout(r, 450));
+    let waitT, nextT;
+    const wait = bubbleOn ? Promise.resolve() : new Promise((r) => { waitT = setTimeout(r, 1200); });
     wait.then(() => alive && getBubbles(comic.id, page, () => book.getPageBlob(page), rtl))
       .then((r) => {
         if (!alive || !r) return;
-        if (!alive) return;
         setBubbles({ page, ...r });
         const first = settings.bubbleShowPageFirst ? -1 : 0;
         const ns = bubbleSteps(r.boxes, together).length;
@@ -211,8 +210,8 @@ export default function Reader({ comicId }) {
       .catch(() => alive && setBubbles({ page, boxes: [], panels: [] }))
       .finally(() => alive && setBubbleBusy(false));
     // adianta a próxima página
-    if (bubbleOn && page + 1 < count) setTimeout(() => getBubbles(comic.id, page + 1, () => book.getPageBlob(page + 1), rtl).catch(() => {}), 400);
-    return () => { alive = false; };
+    if (bubbleOn && page + 1 < count) nextT = setTimeout(() => getBubbles(comic.id, page + 1, () => book.getPageBlob(page + 1), rtl).catch(() => {}), 400);
+    return () => { alive = false; clearTimeout(waitT); clearTimeout(nextT); };
   }, [wantBubbles, bubbleOn, book, comic, page, rtl, count, settings.bubbleShowPageFirst, together]);
 
   const bubbleStep = useCallback((dir) => {
