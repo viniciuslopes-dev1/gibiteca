@@ -231,6 +231,9 @@ img { display: block; }
 .fit-width .zoomer img { width: 100%; max-height: none; }
 .fit-height .zoomer img { height: 100%; max-width: none; }
 .stage.zoomed .zoomer { will-change: transform; }
+.stage.guided .slot:not(.anim) .zoomer { transition: transform .42s cubic-bezier(.3,.75,.25,1); will-change: transform; }
+/* quadro a quadro: escurece o que sobra dos quadros vizinhos */
+.panel-frame { position: absolute; z-index: 5; pointer-events: none; border-radius: 3px; box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--panel-shade, #000) 88%, transparent); transition: left .42s cubic-bezier(.3,.75,.25,1), top .42s cubic-bezier(.3,.75,.25,1), width .42s cubic-bezier(.3,.75,.25,1), height .42s cubic-bezier(.3,.75,.25,1); }
 
 .scroller { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y pinch-zoom; }
 .scroll-page { width: 100%; max-width: 900px; margin: 0 auto; background: rgba(255,255,255,.03); }

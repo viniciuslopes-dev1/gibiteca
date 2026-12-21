@@ -21,3 +21,4 @@ export const IconGrid = (p) => <I {...p} d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3z
 export const IconStack = (p) => <I {...p} d="m12 2 10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5" />;
 export const IconRefresh = (p) => <I {...p} d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" />;
 export const IconBook = (p) => <I {...p} d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" />;
+export const IconPanels = (p) => <I {...p}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 11h18M12 11v10" /></I>;

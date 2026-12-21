@@ -24,6 +24,8 @@ export const DEFAULT_READER = {
   bubbleShowPageFirst: true,
   bubbleDim: 0.72,
   bubbleTogether: true,   // balões colados da mesma fala aparecem juntos
+  // quadro a quadro (exclusivo com o balão a balão)
+  panelMode: false,
 };
 
 function load() {

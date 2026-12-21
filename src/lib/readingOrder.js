@@ -1,3 +1,4 @@
+import { orderPanels } from './panels.js';
 // Ordem de leitura dos balões, usada pelo detector e pelo editor de balões.
 // ordem de leitura: quadros na ordem do corte; dentro do quadro, linhas de cima p/ baixo
 export function orderBoxes(boxes, panels, rtl) {
@@ -12,8 +13,7 @@ export function orderBoxes(boxes, panels, rtl) {
     return best;
   };
   // ordena quadros: por faixas (linhas de quadros) e direção
-  const pOrder = panels.map((p, i) => ({ ...p, i }));
-  sortReading(pOrder, rtl);
+  const pOrder = orderPanels(panels, rtl);
   const rank = new Map(pOrder.map((p, k) => [p.i, k]));
   const groups = new Map();
   for (const b of boxes) {
