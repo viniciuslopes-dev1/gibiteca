@@ -2,13 +2,12 @@
 import { sb } from './supabase.js';
 import { orderBoxes } from './readingOrder.js';
 import modelUrl from '../assets/text-det.onnx?url';
-import segUrl from '../assets/balloon-seg.onnx?url';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 
 // Versão do detector. Detecções salvas com versão menor (e não editadas à mão)
 // são refeitas na hora de abrir a página.
-export const DETECT_VERSION = 4; // 3: contorno exato (s) e falas encadeadas (g); 4: IA de balões
-const urls = () => ({ model: new URL(modelUrl, location.href).href, seg: new URL(segUrl, location.href).href, wasm: new URL(wasmUrl, location.href).href });
+export const DETECT_VERSION = 3; // 3: contorno exato (s) e falas encadeadas (g)
+const urls = () => ({ model: new URL(modelUrl, location.href).href, wasm: new URL(wasmUrl, location.href).href });
 
 let worker = null;
 let seq = 0;
@@ -54,7 +53,8 @@ function unpack(row) {
   return { boxes: v.boxes || [], panels: v.panels || [], edited: row.edited, rtl: v.rtl, v: v.v || 1, engine: v.engine };
 }
 // detecção antiga e não editada: vale refazer com o detector novo
-const stale = (u) => !u.edited && (u.v || 1) < DETECT_VERSION;
+// v4 (IA de balões, desfeita): refaz também, com o detector de volta
+const stale = (u) => !u.edited && ((u.v || 1) < DETECT_VERSION || u.v === 4);
 
 export async function getBubbles(comicId, page, getBlob, rtl) {
   const key = `${comicId}:${page}`;
