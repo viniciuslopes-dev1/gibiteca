@@ -1,6 +1,7 @@
 // Detecta balões de fala e recordatórios numa página de HQ, sem servidor.
 //
-// Caminho principal (v2): um detector de texto por IA (PP-OCRv3, 2,4 MB) acha as
+// Caminho principal (v4): a IA de balões (src/lib/balloonSeg.js) dá o formato
+// de cada balão e um detector de texto por IA (PP-OCRv3, 2,4 MB) acha as
 // linhas de texto; depois src/lib/balloons.js junta as linhas em parágrafos e
 // "pinta" o fundo em volta de cada um até o contorno, achando o balão inteiro.
 // Funciona com balão branco, amarelado, recordatório colorido, texto com contorno
@@ -15,9 +16,10 @@
 import { orderBoxes } from '../lib/readingOrder.js';
 import { balloonsFromLines } from '../lib/balloons.js';
 import { createTextDetector } from '../lib/textDetector.js';
+import { createBalloonSegmenter } from '../lib/balloonSeg.js';
 import { findPanelBoxes, orderPanels } from '../lib/panels.js';
 
-export const ENGINE_VERSION = 3;
+export const ENGINE_VERSION = 4;
 
 let detector = null; // Promise<{detect}> | null
 async function getDetector(urls) {
@@ -37,6 +39,23 @@ async function getDetector(urls) {
   return detector;
 }
 
+// IA de balões (27 MB): dá o formato de cada balão. Opcional: sem ela (não
+// baixou, aparelho sem memória) o recorte sai só pela imagem, como antes.
+let segmenter = null; // Promise<{segment}|null> | null
+async function getSegmenter(urls) {
+  if (!urls?.seg) return null;
+  if (!segmenter) {
+    segmenter = (async () => {
+      const ort = await import('onnxruntime-web/wasm');
+      const res = await fetch(urls.seg);
+      if (!res.ok) throw new Error('segmentador ' + res.status);
+      return createBalloonSegmenter(ort, new Uint8Array(await res.arrayBuffer()));
+    })();
+    segmenter.catch((err) => { console.warn('[balões] segmentador indisponível', err); segmenter = null; });
+  }
+  return segmenter.catch(() => null);
+}
+
 if (typeof self !== 'undefined' && typeof window === 'undefined') self.onmessage = async (e) => {
   const { id, width, height, data, rtl, urls } = e.data;
   try {
@@ -45,7 +64,8 @@ if (typeof self !== 'undefined' && typeof window === 'undefined') self.onmessage
     if (urls?.model) {
       try {
         const det = await getDetector(urls);
-        result = await detectWithText(det, rgba, width, height, !!rtl);
+        const seg = await getSegmenter(urls);
+        result = await detectWithText(det, rgba, width, height, !!rtl, seg);
       } catch (err) {
         console.warn('[balões] IA indisponível, usando a heurística', err);
       }
@@ -57,9 +77,14 @@ if (typeof self !== 'undefined' && typeof window === 'undefined') self.onmessage
   }
 };
 
-export async function detectWithText(det, rgba, W, H, rtl) {
+export async function detectWithText(det, rgba, W, H, rtl, segmenter = null) {
   const lines = await det.detect(rgba, W, H);
-  const boxes = balloonsFromLines(rgba, W, H, lines);
+  // formato dos balões pela IA de balões (se carregou); sem ela, só pela imagem
+  let seg = null;
+  if (segmenter && lines.length) {
+    try { seg = await segmenter.segment(rgba, W, H); } catch (err) { console.warn('[balões] segmentador falhou', err); }
+  }
+  const boxes = balloonsFromLines(rgba, W, H, lines, seg);
   // quadros: o papel da página espalhado pelas calhas (balões fora, para não grudar quadros)
   const px = boxes.filter((b) => !b.open).map((b) => ({ x0: b.x * W, y0: b.y * H, x1: (b.x + b.w) * W, y1: (b.y + b.h) * H }));
   const panels = orderPanels(findPanelBoxes(rgba, W, H, px), rtl);

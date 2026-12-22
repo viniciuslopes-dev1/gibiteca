@@ -10,7 +10,7 @@
 //  6. segue a borda e simplifica num polígono (poucos pontos, guardado no banco).
 // O polígono vira uma máscara SVG no leitor: vetor, nítido em qualquer zoom.
 
-export function balloonPolygon(inside, W, H, box, text, ch, cores = []) {
+export function balloonPolygon(inside, W, H, box, text, ch, cores = [], ink = null, { stroke = true, same = null } = {}) {
   // janela: a caixa com folga para o traço
   const m = Math.ceil(Math.max(4, ch * 1.2));
   const x0 = Math.max(0, Math.floor(box.x0) - m), y0 = Math.max(0, Math.floor(box.y0) - m);
@@ -37,12 +37,91 @@ export function balloonPolygon(inside, W, H, box, text, ch, cores = []) {
   mask = keepComponentNear(mask, w, h, tx, ty);
   if (!mask) return null;
   // traço do balão (o contorno preto fica do lado de fora da mancha)
-  const t = Math.max(2, Math.round(ch * 0.45));
-  mask = dilateRound(mask, w, h, t);
+  // Com a imagem: cresce só por cima da tinta escura (o traço) e mais 1 px de
+  // antisserrilhado; assim não vem anel da cor do fundo em volta do balão.
+  // Sem a imagem (testes): engorda por um raio fixo.
+  // Espessura do traço medida no próprio balão: de cada ponto da borda, anda
+  // para fora contando pixels escuros. A mediana dessas corridas é o traço.
+  // Engorda por igual (contorno liso), com tudo do traço e sem anel de fundo.
+  const tmax = Math.max(4, Math.round(ch * 0.7));
+  // (máscara da IA já vem com o traço: não engorda)
+  if (stroke) {
+    const t = ink ? strokeWidth(mask, w, h, (x, y) => ink(x + x0, y + y0), tmax, same && ((a, b, c, d) => same(a + x0, b + y0, c + x0, d + y0))) : Math.max(2, Math.round(ch * 0.45));
+    mask = dilateRound(mask, w, h, t);
+  }
   const pts = traceOutline(mask, w, h);
   if (!pts || pts.length < 4) return null;
-  const simple = chaikin(simplifyClosed(pts, 0.8));
+  let simple = simplifyClosed(pts, 0.8);
+  // balão quase convexo (o oval comum): usa o contorno convexo, liso, sem as
+  // mordidas do rabicho cortado nem dentes do traço. Nuvem, grito e balões
+  // emendados não são convexos e ficam com o contorno seguido.
+  const hull = convexHull(simple);
+  if (polyArea(simple) / Math.max(1, polyArea(hull)) > 0.93) simple = hull;
+  // legenda (caixa retangular): cantos retos, sem arredondar
+  let bx = Infinity, by = Infinity, ex = -Infinity, ey = -Infinity;
+  for (const [x, y] of simple) { bx = Math.min(bx, x); by = Math.min(by, y); ex = Math.max(ex, x); ey = Math.max(ey, y); }
+  // (oval ocupa ~79% da caixa; balão pendurado na borda do quadro, ~90%;
+  // legenda, quase 100%)
+  if (polyArea(simple) / Math.max(1, (ex - bx) * (ey - by)) > 0.95) simple = [[bx, by], [ex, by], [ex, ey], [bx, ey]];
+  else simple = chaikin(simple);
   return simple.map(([x, y]) => [x + x0, y + y0]);
+}
+
+// mediana das corridas de pixels escuros para fora da mancha.
+// Corrida que não termina até tmax é fundo escuro, não traço: não conta.
+// same(x1,y1,x2,y2): mesma tinta? (traço preto seguido de fundo vermelho escuro
+// não é um traço grosso: a corrida para quando a cor muda)
+function strokeWidth(mask, w, h, dark, tmax, same = null) {
+  const runs = [];
+  let open = 0;
+  for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) {
+    const i = y * w + x;
+    if (!mask[i]) continue;
+    let dx = 0, dy = 0;
+    if (!mask[i - 1]) dx--; if (!mask[i + 1]) dx++; if (!mask[i - w]) dy--; if (!mask[i + w]) dy++;
+    if (!dx && !dy) continue;
+    if ((x + y) % 3) continue; // amostra
+    let run = 0, gap = 0, ended = false, fx = -1, fy = -1;
+    for (let k = 1; k <= tmax + 2; k++) {
+      const xx = x + dx * k, yy = y + dy * k;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) break;
+      if (dark(xx, yy) && (run === 0 || !same || same(fx, fy, xx, yy))) { if (!run) { fx = xx; fy = yy; } run++; gap = 0; }
+      else if (run === 0 && gap < 1) gap++; // 1 px claro de serrilhado antes do traço
+      else { ended = true; break; }
+      if (run > tmax) break;
+    }
+    if (ended || run === 0) runs.push(run); else open++;
+  }
+  if (!runs.length) return 2;
+  runs.sort((a, b) => a - b);
+  const med = runs[runs.length >> 1];
+  return Math.max(1, Math.min(tmax, med));
+}
+
+// cresce a máscara pelos pixels de tinta (traço), até r px
+function growInk(mask, w, h, ink, r) {
+  const res = mask.slice();
+  let front = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (!mask[i]) continue;
+    if ((x > 0 && !mask[i - 1]) || (x < w - 1 && !mask[i + 1]) || (y > 0 && !mask[i - w]) || (y < h - 1 && !mask[i + w])) front.push(i);
+  }
+  for (let step = 0; step < r && front.length; step++) {
+    const next = [];
+    for (const i of front) {
+      const x = i % w, y = (i / w) | 0;
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const j = yy * w + xx;
+        if (res[j] || !ink(xx, yy)) continue;
+        res[j] = 1; next.push(j);
+      }
+    }
+    front = next;
+  }
+  return res;
 }
 
 function fillHoles(mask, w, h) {
@@ -211,4 +290,19 @@ function chaikin(pts) {
     out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
   }
   return out;
+}
+
+function polyArea(p) {
+  let a = 0;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) a += (p[j][0] + p[i][0]) * (p[j][1] - p[i][1]);
+  return Math.abs(a / 2);
+}
+function convexHull(points) {
+  const p = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
 }

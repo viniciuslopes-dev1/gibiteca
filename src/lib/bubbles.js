@@ -2,12 +2,13 @@
 import { sb } from './supabase.js';
 import { orderBoxes } from './readingOrder.js';
 import modelUrl from '../assets/text-det.onnx?url';
+import segUrl from '../assets/balloon-seg.onnx?url';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 
 // Versão do detector. Detecções salvas com versão menor (e não editadas à mão)
 // são refeitas na hora de abrir a página.
-export const DETECT_VERSION = 3; // 3: contorno exato (s) e falas encadeadas (g)
-const urls = () => ({ model: new URL(modelUrl, location.href).href, wasm: new URL(wasmUrl, location.href).href });
+export const DETECT_VERSION = 4; // 3: contorno exato (s) e falas encadeadas (g); 4: IA de balões
+const urls = () => ({ model: new URL(modelUrl, location.href).href, seg: new URL(segUrl, location.href).href, wasm: new URL(wasmUrl, location.href).href });
 
 let worker = null;
 let seq = 0;
