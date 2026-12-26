@@ -57,6 +57,8 @@ Abra o endereço publicado no **Safari** → botão **Compartilhar** → **Adici
 
 - **Cadastro:** fechado até `app_config.signup_open` virar `true`. Enquanto isso, só entram os e-mails de `signup_allowlist`. Quem decide é o gatilho em `auth.users`, não o app.
 - **Isolamento:** cada cliente só lê e grava as próprias linhas e arquivos. `library_members` dá leitura da estante de outra conta e só o servidor escreve nela.
+- **Catálogo:** HQs com `comics.in_catalog` são lidas por todas as contas e só mudam pelas mãos de quem está em `admins` (só o servidor escreve nela). `comics.license` registra o direito de distribuir cada uma e não bloqueia nada: antes de abrir o cadastro ao público, `catalog_unlicensed()` tem de ser zero.
+- **Conta de teste sem e-mail:** ponha o e-mail em `signup_allowlist` e, no painel do Supabase, use Authentication → Users → Add user → Create new user com "Auto Confirm User" marcado.
 - **Espaço:** `accounts.quota_bytes` (20 GB por padrão em `app_config`; nulo = sem limite). A função `r2` reserva o espaço antes de assinar o envio e confere o tamanho no R2 depois.
 - **Apagar a conta:** a função `conta` cancela a assinatura, apaga R2, capas, linhas e login. Uma exclusão interrompida é terminada sozinha nos envios seguintes de qualquer cliente.
 - **Dados do cliente em tabela nova:** inclua a tabela em `EXPORT_TABLES` (`src/lib/account.js`).
