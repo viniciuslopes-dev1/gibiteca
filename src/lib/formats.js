@@ -200,8 +200,9 @@ export async function makeCover(book, maxW = 480) {
   const scale = Math.min(1, maxW / bmp.width);
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bmp.width * scale);
-  canvas.height = Math.round(bmp.height * scale);
-  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  // tira vertical (webtoon): só o topo, para a capa caber no limite de 512 KB
+  canvas.height = Math.min(maxW * 2, Math.round(bmp.height * scale));
+  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, Math.round(bmp.height * scale));
   bmp.close?.();
   return new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
 }

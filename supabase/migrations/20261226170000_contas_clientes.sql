@@ -229,7 +229,7 @@ create policy "members: app nao altera" on public.library_members as restrictive
 revoke insert, update on public.library_members from anon, authenticated;
 
 -- bucket comics: só capas em JPEG de HQs que a pessoa enviou
-update storage.buckets set file_size_limit = 2 * 1024 * 1024, allowed_mime_types = array['image/jpeg'] where id = 'comics';
+update storage.buckets set file_size_limit = 512 * 1024, allowed_mime_types = array['image/jpeg'] where id = 'comics';
 create policy "comics bucket: so capas (cria)" on storage.objects as restrictive for insert to anon, authenticated
   with check (bucket_id <> 'comics' or exists (
     select 1 from public.uploads u
