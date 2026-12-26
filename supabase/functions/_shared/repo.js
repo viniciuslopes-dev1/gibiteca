@@ -17,6 +17,9 @@ export function createRepo(db) {
       return res.error?.code === '23505' ? null : ok(res);
     },
     updateSubscription: async (id, patch) => ok(await db.from('subscriptions').update(patch).eq('id', id).select().single()),
+    // grava só se a linha não mudou desde a leitura; senão devolve null
+    updateIfUnchanged: async (row, patch) => ok(await db.from('subscriptions')
+      .update({ ...patch, version: row.version + 1 }).eq('id', row.id).eq('version', row.version).select().maybeSingle()),
     payments: async (subId) => ok(await db.from('billing_payments').select('*').eq('subscription_id', subId)),
     upsertPayments: async (rows) => { if (rows.length) ok(await db.from('billing_payments').upsert(rows)); },
     eventDone: async (id, type, objectId) => {

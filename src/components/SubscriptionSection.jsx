@@ -21,6 +21,8 @@ export default function SubscriptionSection() {
   const status = b?.visible ? b.subscription?.status : null;
   // ao voltar da página de pagamento, confere na hora se já foi pago
   useEffect(() => {
+    // assinatura em dia: confere uma vez, para o caso de um aviso do Asaas ter se perdido
+    if (status === 'active') { billingAction('atualizar').then(load).catch(() => {}); return; }
     if (status !== 'pending' && status !== 'past_due') return;
     const check = () => { if (!document.hidden) billingAction('atualizar').then(load).catch(() => {}); };
     check();
@@ -52,15 +54,15 @@ export default function SubscriptionSection() {
   const refund = () => run('reembolsar',
     'Cancelar e receber o dinheiro de volta? A assinatura termina agora, e o valor volta inteiro para a forma de pagamento que você usou.',
     (r) => (r.pendente ? 'Pedido registrado. A devolução ainda está sendo processada.'
-      : 'Assinatura cancelada e dinheiro devolvido. No cartão, pode levar até 10 dias úteis para aparecer na fatura.'));
+      : 'Assinatura cancelada. O dinheiro está voltando para você. No cartão, pode levar até 10 dias úteis para aparecer na fatura.'));
 
   const payLink = s?.pay_url && <a className="btn primary block" href={s.pay_url} target="_blank" rel="noreferrer">{view === 'aguardando' ? 'Ir para o pagamento' : 'Pagar agora'}</a>;
-  const subscribeBtn = <button className="btn primary block" onClick={() => { setMsg(null); setForm(true); }}>Assinar por {money(b.price_cents)} por mês</button>;
+  const subscribeBtn = b.can_subscribe && <button className="btn primary block" onClick={() => { setMsg(null); setForm(true); }}>Assinar por {money(b.price_cents)} por mês</button>;
 
   return (
     <section className="card-box billing">
       <h3>Assinatura</h3>
-      {b.mode === 'test' && <p className="billing-test">Modo de teste: nenhum dinheiro é cobrado.</p>}
+      {b.mode === 'test' && b.can_subscribe && <p className="billing-test">Modo de teste: nenhum dinheiro é cobrado.</p>}
 
       {view === 'liberada' && <p className="muted">Sua conta é liberada. Você usa o HQverso sem pagar.</p>}
       {view === 'nenhuma' && <><p className="muted">Assine para guardar suas HQs no HQverso e ler em qualquer aparelho.</p>{subscribeBtn}</>}
@@ -71,7 +73,7 @@ export default function SubscriptionSection() {
       {view === 'cancelada' && <><p className="muted">Cancelada. Você continua como assinante até {day(s.current_period_end)}, sem novas cobranças.</p>{subscribeBtn}</>}
       {view === 'encerrada' && <><p className="muted">Sua assinatura terminou. Você continua lendo o que já está na estante; para enviar HQs novas, assine de novo.</p>{subscribeBtn}</>}
       {view === 'reembolso' && <><p className="muted">Seu pedido de reembolso está registrado e em andamento.</p><button className="btn block" disabled={busy} onClick={refund}>Tentar de novo</button></>}
-      {view === 'reembolsada' && <><p className="muted">Assinatura cancelada e dinheiro devolvido.</p>{subscribeBtn}</>}
+      {view === 'reembolsada' && <><p className="muted">Assinatura cancelada e pagamento devolvido.</p>{subscribeBtn}</>}
 
       {b.payments.length > 0 && (
         <ul className="billing-list">

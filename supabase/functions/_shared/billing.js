@@ -7,6 +7,8 @@ export class BillingError extends Error {
 }
 
 const PAID = new Set(['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH', 'DUNNING_RECEIVED']);
+const LOST = new Set(['REFUNDED', 'CHARGEBACK_REQUESTED', 'CHARGEBACK_DISPUTE', 'AWAITING_CHARGEBACK_REVERSAL']);
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const OPEN = new Set(['pending', 'active', 'past_due']);
 export const isPaid = (p) => PAID.has(p.status);
 export const isOpen = (s) => OPEN.has(s.status);
@@ -41,8 +43,8 @@ export function deriveState(sub, payments) {
   const firstPaidAt = sub.first_paid_at || paid.map((p) => p.paid_at).filter(Boolean).sort()[0] || null;
 
   let status;
-  if (sub.status === 'expired') status = 'expired';
-  else if (sub.refund_requested_at) status = paid.length ? 'canceled' : 'refunded';
+  // reembolso só termina com a recorrência encerrada; até lá segue em aberto, para poder repetir
+  if (sub.refund_requested_at) status = !sub.canceled_at ? 'past_due' : paid.length ? 'canceled' : 'refunded';
   else if (sub.canceled_at) status = firstPaidAt ? 'canceled' : 'expired';
   else if (overdue.length) status = firstPaidAt ? 'past_due' : 'pending';
   else if (paid.length) status = 'active';
@@ -76,12 +78,31 @@ export function createBilling({ asaas, repo, now = () => new Date() }) {
     };
   };
 
+  // Toda mudança relê a linha e só grava se ninguém mexeu nela no meio: um aviso do Asaas que
+  // começou antes de um cancelamento não desfaz o cancelamento.
+  async function mutate(id, patchOf = () => ({})) {
+    for (let i = 0; i < 6; i++) {
+      const row = await repo.byId(id);
+      const patch = patchOf(row);
+      const saved = await repo.updateIfUnchanged(row, { ...patch, ...deriveState({ ...row, ...patch }, await repo.payments(id)) });
+      if (saved) return saved;
+    }
+    throw new Error('Assinatura ocupada, tente de novo');
+  }
+
   async function recompute(sub) {
+    sub = await mutate(sub.id, () => ({ synced_at: now().toISOString() }));
     const payments = await repo.payments(sub.id);
-    const state = deriveState(sub, payments);
     // estorno negado ou ainda não feito: alguém precisa olhar
-    if (sub.refund_requested_at) state.attention = state.status === 'refunded' ? null : sub.attention || 'Reembolso pendente';
-    sub = await repo.updateSubscription(sub.id, { ...state, synced_at: now().toISOString() });
+    if (sub.refund_requested_at) {
+      sub = await mutate(sub.id, (s) => ({ attention: s.status === 'refunded' ? null : s.attention || 'Reembolso pendente' }));
+    }
+    // devolvido pelo painel do Asaas ou contestado no banco: não cobra o mês seguinte
+    const last = payments.filter((p) => p.status !== 'PENDING' && p.status !== 'DELETED').sort((a, b) => a.due_date.localeCompare(b.due_date)).at(-1);
+    if (isOpen(sub) && !sub.refund_requested_at && last && LOST.has(last.status)) {
+      await mutate(sub.id, () => ({ attention: `Cobrança ${last.provider_payment_id} devolvida ou contestada fora do app: assinatura encerrada` }));
+      return close(sub);
+    }
     // Ninguém fica acumulando cobrança: quem nunca pagou e venceu, ou deve dois meses, sai da recorrência.
     const overdue = payments.filter((p) => p.status === 'OVERDUE').length;
     if (isOpen(sub) && overdue && (!sub.first_paid_at || overdue > 1)) return close(sub);
@@ -90,7 +111,9 @@ export function createBilling({ asaas, repo, now = () => new Date() }) {
 
   async function savePayments(sub, remote) {
     const before = new Map((await repo.payments(sub.id)).map((p) => [p.provider_payment_id, p]));
-    await repo.upsertPayments(remote.map((p) => toRow(p, sub.id, before.get(p.id))));
+    await repo.upsertPayments(remote.map((p) => toRow(p, sub.id, before.get(p.id)))
+      // resposta antiga que chegou depois: cobrança paga não volta a ficar em aberto
+      .filter((r) => !(r.status === 'PENDING' && PAID.has(before.get(r.provider_payment_id)?.status))));
   }
 
   async function sync(sub) {
@@ -106,7 +129,7 @@ export function createBilling({ asaas, repo, now = () => new Date() }) {
 
   // Encerra a recorrência no Asaas e só depois marca aqui. Pode ser repetida.
   async function close(sub) {
-    let attention = sub.attention;
+    let attention;
     if (sub.provider_subscription_id) {
       await asaas.deleteSubscription(sub.provider_subscription_id);
       if (sub.method === 'PIX') {
@@ -120,21 +143,19 @@ export function createBilling({ asaas, repo, now = () => new Date() }) {
         }
       }
     }
-    const canceled = { ...sub, canceled_at: sub.canceled_at || now().toISOString() };
-    const { status, current_period_end, first_paid_at, pay_url } = deriveState(canceled, await repo.payments(sub.id));
-    return repo.updateSubscription(sub.id, { canceled_at: canceled.canceled_at, status, current_period_end, first_paid_at, pay_url, attention });
+    return mutate(sub.id, (s) => ({ canceled_at: s.canceled_at || now().toISOString(), ...(attention ? { attention } : {}) }));
   }
 
   // Tentativa que morreu no meio: procura no Asaas pelo nosso código, apaga e libera a pessoa para tentar de novo.
   async function discard(sub) {
     if (!sub.provider_subscription_id) {
       for (const r of await asaas.findSubscriptions(sub.id)) await asaas.deleteSubscription(r.id);
-      return repo.updateSubscription(sub.id, { status: 'expired', canceled_at: now().toISOString() });
     }
     return close(sub);
   }
 
   async function subscribe(user, input) {
+    if (!user.email_confirmed_at) throw new BillingError(403, 'Confirme seu e-mail antes de assinar.');
     const settings = await repo.settings();
     if (settings.mode === 'off') throw new BillingError(403, 'As assinaturas ainda não abriram.');
     if (settings.mode !== env) throw new BillingError(503, 'O pagamento está em manutenção. Tente mais tarde.');
@@ -208,15 +229,25 @@ export function createBilling({ asaas, repo, now = () => new Date() }) {
   }
 
   async function cancel(user) {
-    const open = (await repo.subscriptions(user.id, env)).find(isOpen);
+    const all = await repo.subscriptions(user.id);
+    let open = all.find((s) => s.environment === env && isOpen(s));
+    if (!open && all.some(isOpen)) throw new BillingError(503, 'Não foi possível cancelar agora. Tente mais tarde.');
     if (!open) throw new BillingError(404, 'Você não tem assinatura ativa.');
-    if (open.provider_subscription_id) await close(open); else await discard(open);
+    if (open.status === 'pending') {
+      open = await sync(open);
+      if (open.first_paid_at) {
+        throw new BillingError(409, 'Seu pagamento acabou de cair. Se quiser, você ainda pode cancelar e receber o dinheiro de volta.');
+      }
+    }
+    if (isOpen(open)) await discard(open);
     return { ok: true };
   }
 
   async function refund(user) {
     const settings = await repo.settings();
-    const list = await repo.subscriptions(user.id, env);
+    let list = await repo.subscriptions(user.id, env);
+    const paying = list.find((s) => s.status === 'pending');
+    if (paying) { await sync(paying); list = await repo.subscriptions(user.id, env); }
     let sub = list.find((s) => s.refund_requested_at && s.status !== 'refunded')
       || list.find((s) => s.first_paid_at && !s.refund_requested_at);
     if (!sub) throw new BillingError(404, 'Não há pagamento para devolver.');
@@ -225,21 +256,24 @@ export function createBilling({ asaas, repo, now = () => new Date() }) {
         throw new BillingError(403, `O prazo de ${settings.refund_days} dias para reembolso já passou. Você ainda pode cancelar.`);
       }
       // o pedido fica registrado antes de qualquer chamada: o direito vale mesmo se o Asaas falhar agora
-      sub = await repo.updateSubscription(sub.id, { refund_requested_at: now().toISOString() });
+      sub = await mutate(sub.id, () => ({ refund_requested_at: now().toISOString() }));
     }
     let failure = null;
+    // antes de encerrar, busca as cobranças: uma que acabou de ser paga também volta
+    try { await savePayments(sub, await asaas.listPayments(sub.provider_subscription_id)); } catch (e) { if (e.status !== 404) failure = e; }
     try { sub = await close(sub); } catch (e) { failure = e; }
     for (const p of await repo.payments(sub.id)) {
       try {
-        const remote = await asaas.getPayment(p.provider_payment_id); // repetir o pedido não devolve duas vezes
+        // olhar a situação antes faz com que repetir o pedido não devolva duas vezes
+        const remote = await asaas.getPayment(p.provider_payment_id).catch((e) => { if (e.status === 404) return null; throw e; });
+        if (!remote) { if (!isPaid(p)) await repo.upsertPayments([{ ...p, status: 'DELETED' }]); continue; }
         let after = remote;
         if (PAID.has(remote.status) && !remote.deleted) after = await asaas.refundPayment(remote.id);
         await savePayments(sub, [after]);
         if (PAID.has(after.status)) failure = failure || new Error('estorno ainda não confirmado');
       } catch (e) { failure = failure || e; }
     }
-    const state = deriveState(sub, await repo.payments(sub.id));
-    await repo.updateSubscription(sub.id, { ...state, attention: failure ? `Reembolso pendente: ${failure.message}` : null });
+    await mutate(sub.id, () => ({ attention: failure ? `Reembolso pendente: ${failure.message}` : null }));
     return { ok: true, pendente: !!failure };
   }
 
@@ -256,7 +290,7 @@ export function createBilling({ asaas, repo, now = () => new Date() }) {
         if (s.environment === 'test') continue; // sobra de teste: não há dinheiro de verdade
         throw new BillingError(503, 'Não foi possível cancelar a assinatura agora. Tente mais tarde.');
       }
-      if (s.provider_subscription_id) await close(s); else await discard(s);
+      await discard(s);
     }
     return { ok: true };
   }
@@ -266,8 +300,9 @@ export function createBilling({ asaas, repo, now = () => new Date() }) {
     if (sub) return sub;
     // o aviso chegou antes de gravarmos o id: o código que mandamos ao Asaas aponta a linha certa
     const remote = await asaas.getSubscription(providerId).catch((e) => { if (e.status === 404) return null; throw e; });
-    const row = remote?.externalReference ? await repo.byId(remote.externalReference) : null;
-    if (!row || row.provider_subscription_id || row.status === 'expired') return null;
+    // a conta do Asaas pode ter assinaturas de outros negócios: só o nosso código interessa
+    const row = UUID.test(remote?.externalReference || '') ? await repo.byId(remote.externalReference) : null;
+    if (!row || row.provider_subscription_id || row.canceled_at) return null;
     return repo.updateSubscription(row.id, { provider_subscription_id: providerId });
   }
 
@@ -285,7 +320,7 @@ export function createBilling({ asaas, repo, now = () => new Date() }) {
               && !(await repo.payments(sub.id)).some((x) => x.provider_payment_id === p.id && isPaid(x));
             await savePayments(sub, [p]);
             await recompute(sub);
-            if (late) await repo.updateSubscription(sub.id, { attention: `Pagamento ${p.id} entrou depois do cancelamento: avaliar devolução` });
+            if (late) await mutate(sub.id, () => ({ attention: `Pagamento ${p.id} entrou depois do cancelamento: avaliar devolução` }));
           }
         }
       } else if (event.subscription?.id && /^SUBSCRIPTION_(DELETED|INACTIVATED)$/.test(event.event)) {

@@ -25,7 +25,8 @@ create table if not exists public.billing_exempt (
 alter table public.billing_exempt enable row level security;
 
 -- 3) Assinaturas --------------------------------------------------------------
--- Ao apagar a conta, user_id vira nulo: o registro da cobrança fica, sem ligação com a pessoa.
+-- Ao apagar a conta, user_id vira nulo e o registro da cobrança fica. Aqui não há nome nem CPF,
+-- mas provider_customer_id ainda aponta para o cadastro da pessoa no Asaas.
 create table if not exists public.subscriptions (
   id                       uuid primary key default gen_random_uuid(),
   user_id                  uuid references auth.users (id) on delete set null,
@@ -45,6 +46,7 @@ create table if not exists public.subscriptions (
   pay_url                  text,                                               -- página do Asaas da cobrança em aberto
   attention                text,                                               -- algo que precisa de uma pessoa
   synced_at                timestamptz,
+  version                  int  not null default 0,                            -- evita que duas gravações se atropelem
   created_at               timestamptz not null default now()
 );
 create index if not exists subscriptions_user_idx on public.subscriptions (user_id, created_at desc);
@@ -112,19 +114,23 @@ returns jsonb language sql stable security definer set search_path to '' as $$
   with me as (select auth.uid() as uid),
   cfg as (select * from public.billing_settings),
   ex as (select exists (select 1 from public.billing_exempt e, me where e.user_id = me.uid) as v),
-  env as (select case when cfg.mode = 'on' then 'on' else 'test' end as v from cfg),
+  -- quem tem assinatura real em aberto sempre a vê e pode cancelar, mesmo com a cobrança desligada
+  live as (select exists (select 1 from public.subscriptions s, me where s.user_id = me.uid and s.environment = 'on'
+    and s.status in ('pending', 'active', 'past_due')) as v),
+  env as (select case when cfg.mode = 'on' or live.v then 'on' else 'test' end as v from cfg, live),
   sub as (
     select s.* from public.subscriptions s, me, env
     where s.user_id = me.uid and s.environment = env.v and s.status <> 'expired'
     order by (s.status in ('pending', 'active', 'past_due')) desc, s.created_at desc limit 1
   )
   select jsonb_build_object(
-    'visible', me.uid is not null and (cfg.mode = 'on' or (cfg.mode = 'test' and ex.v)),
+    'visible', me.uid is not null and (cfg.mode = 'on' or live.v or (cfg.mode = 'test' and ex.v)),
+    'can_subscribe', (cfg.mode = 'on' and not ex.v) or (cfg.mode = 'test' and ex.v),
     'mode', cfg.mode,
     'price_cents', cfg.price_cents,
     'grace_days', cfg.grace_days,
     'refund_days', cfg.refund_days,
-    'exempt', ex.v and cfg.mode = 'on',
+    'exempt', ex.v and cfg.mode = 'on' and not live.v,
     'can_upload', public.has_active_subscription(me.uid),
     'current', public.subscription_is_current(me.uid, env.v),
     'subscription', (select jsonb_build_object(
@@ -137,7 +143,7 @@ returns jsonb language sql stable security definer set search_path to '' as $$
         order by p.due_date desc)
       from (select p.* from public.billing_payments p join sub on sub.id = p.subscription_id
             order by p.due_date desc limit 12) p), '[]'::jsonb)
-  ) from me, cfg, ex, env
+  ) from me, cfg, ex, live, env
 $$;
 
 -- Trocar o preço: vale para quem assinar daqui para a frente; quem já assina fica no preço combinado.

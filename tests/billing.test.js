@@ -4,7 +4,7 @@ import { createBilling, deriveState, addMonth, brDate, validCpf } from '../supab
 import { createAsaas, asaasEnvironment, AsaasError } from '../supabase/functions/_shared/asaas.js';
 import { billingView, canRefund, maskCpf } from '../src/lib/billing.js';
 
-const USER = { id: 'u1', email: 'cliente@example.com' };
+const USER = { id: 'u1', email: 'cliente@example.com', email_confirmed_at: '2027-01-01' };
 const INPUT = { metodo: 'PIX', nome: 'Maria da Silva', cpf: '529.982.247-25', aceite: true, preco_centavos: 2490 };
 const DAY = 86400e3;
 
@@ -53,11 +53,16 @@ function world({ mode = 'test', exempt = true } = {}) {
     settings: async () => w.settings,
     isExempt: async () => exempt,
     subscriptions: async (uid, env) => w.subs.filter((s) => s.user_id === uid && (!env || s.environment === env)).reverse().map((s) => ({ ...s })),
-    byId: async (id) => w.subs.find((s) => s.id === id) || null,
+    byId: async (id) => { const s = w.subs.find((x) => x.id === id); return s ? { ...s } : null; },
+    updateIfUnchanged: async (row, patch) => {
+      await w.beforeSave?.();
+      const s = w.subs.find((x) => x.id === row.id);
+      return s.version === row.version ? { ...Object.assign(s, patch, { version: s.version + 1 }) } : null;
+    },
     byProviderId: async (id) => w.subs.find((s) => s.provider_subscription_id === id) || null,
     insertSubscription: async (row) => {
       if (w.subs.some((s) => s.user_id === row.user_id && open.includes(s.status))) return null;
-      const s = { id: `row_${++w.n}`, status: 'pending', provider_subscription_id: null, provider_customer_id: null, first_paid_at: null, current_period_end: null, canceled_at: null, refund_requested_at: null, attention: null, synced_at: null, created_at: w.clock.toISOString(), ...row };
+      const s = { id: crypto.randomUUID(), version: 0, status: 'pending', provider_subscription_id: null, provider_customer_id: null, first_paid_at: null, current_period_end: null, canceled_at: null, refund_requested_at: null, attention: null, synced_at: null, created_at: w.clock.toISOString(), ...row };
       w.subs.push(s);
       return { ...s };
     },
@@ -166,12 +171,13 @@ test('pagamento confirmado libera um mês; aviso repetido ou fora de ordem não 
   const p = await w.subscribeAndPay();
   assert.equal(w.sub().status, 'active');
   assert.equal(w.sub().current_period_end, '2027-02-11T02:59:59.000Z');
-  const before = JSON.stringify(w.sub());
+  const seen = () => { const { version, synced_at, ...s } = w.sub(); return JSON.stringify(s); };
+  const before = seen();
   await w.event(p, 'PAYMENT_CREATED'); // chegou atrasado
   assert.equal(w.sub().status, 'active');
   await w.event(p, 'PAYMENT_RECEIVED', 'evt_x');
   assert.deepEqual(await w.event(p, 'PAYMENT_RECEIVED', 'evt_x'), { repetido: true });
-  assert.equal(JSON.stringify(w.sub()), before);
+  assert.equal(seen(), before);
 });
 
 test('aviso falso de pagamento não libera nada', async () => {
@@ -305,7 +311,8 @@ test('contestação no cartão derruba o acesso daquele mês', async () => {
   w.set(p, 'CHARGEBACK_REQUESTED');
   await w.event(p, 'PAYMENT_CHARGEBACK_REQUESTED');
   assert.equal(w.sub().current_period_end, null);
-  assert.equal(w.sub().status, 'past_due');
+  assert.equal(w.sub().status, 'canceled');
+  assert.equal(w.remoteSubs.size, 0, 'não cobra o mês seguinte');
 });
 
 test('pagamento que entra depois do cancelamento é sinalizado', async () => {
@@ -383,4 +390,79 @@ test('tela: a mensagem certa para cada situação', () => {
   assert.equal(v({ status: 'canceled', refund_requested_at: 'x' }), 'reembolso');
   assert.equal(canRefund({ subscription: { status: 'active', refund_until: '2027-02-02T00:00:00Z' } }, now), true);
   assert.equal(canRefund({ subscription: { status: 'active', refund_until: '2027-01-02T00:00:00Z' } }, now), false);
+});
+
+test('desistir logo depois de pagar não perde o pagamento', async () => {
+  const w = world();
+  await w.billing.subscribe(USER, INPUT);
+  w.set(w.lastPay(), 'RECEIVED'); // o aviso ainda não chegou
+  await rejects(w.billing.cancel(USER), 409, /acabou de cair/);
+  assert.equal(w.sub().status, 'active');
+  await w.billing.refund(USER);
+  assert.equal(w.sub().status, 'refunded');
+});
+
+test('pagamento que entra depois de desistir libera o mês e pode ser devolvido', async () => {
+  const w = world();
+  await w.billing.subscribe(USER, INPUT);
+  const p = w.lastPay();
+  await w.billing.cancel(USER);
+  assert.equal(w.sub().status, 'expired');
+  w.remotePays.set(p.id, p);
+  w.set(p, 'RECEIVED');
+  await w.event(p, 'PAYMENT_RECEIVED');
+  assert.equal(w.sub().status, 'canceled');
+  assert.ok(w.sub().current_period_end && w.sub().attention);
+  await w.billing.refund(USER);
+  assert.equal(w.sub().status, 'refunded');
+});
+
+test('aviso que corre junto com o cancelamento não reativa a assinatura', async () => {
+  const w = world();
+  const p = await w.subscribeAndPay();
+  let once = true;
+  w.beforeSave = async () => { if (once) { once = false; await w.billing.cancel(USER); } };
+  await w.event(p, 'PAYMENT_UPDATED'); // leu a linha antes do cancelamento e grava depois
+  assert.equal(once, false);
+  assert.equal(w.sub().status, 'canceled');
+  assert.ok(w.sub().canceled_at);
+});
+
+test('reembolso feito com a recorrência ainda viva continua em aberto até encerrar', async () => {
+  const w = world();
+  const p = await w.subscribeAndPay();
+  w.fail.deleteSubscription = new Error('fora do ar');
+  assert.equal((await w.billing.refund(USER)).pendente, true);
+  assert.equal(p.status, 'REFUNDED');
+  assert.notEqual(w.sub().status, 'refunded');
+  assert.match(w.sub().attention, /Reembolso pendente/);
+  delete w.fail.deleteSubscription;
+  assert.equal((await w.billing.refund(USER)).pendente, false);
+  assert.equal(w.sub().status, 'refunded');
+  assert.equal(w.remoteSubs.size, 0);
+  assert.equal(w.count('refundPayment'), 1);
+});
+
+test('devolução feita no painel do Asaas encerra a recorrência', async () => {
+  const w = world();
+  const p = await w.subscribeAndPay();
+  w.set(p, 'REFUNDED');
+  await w.event(p, 'PAYMENT_REFUNDED');
+  assert.equal(w.sub().status, 'canceled');
+  assert.equal(w.remoteSubs.size, 0);
+  assert.match(w.sub().attention, /fora do app/);
+});
+
+test('assinatura de outro negócio na mesma conta do Asaas é ignorada', async () => {
+  const w = world();
+  w.remoteSubs.set('sub_outro', { id: 'sub_outro', externalReference: 'pedido 12', status: 'ACTIVE' });
+  assert.deepEqual(await w.billing.handleEvent({ id: 'e1', event: 'PAYMENT_RECEIVED', payment: { id: 'pay_1', subscription: 'sub_outro' } }), { ok: true });
+});
+
+test('com a chave de teste, cancelar uma assinatura real avisa em vez de fingir que não existe', async () => {
+  const w = world({ mode: 'on', exempt: false });
+  await w.subscribeAndPay();
+  w.sub().environment = 'test';
+  await rejects(w.billing.cancel(USER), 503);
+  await rejects(w.billing.subscribe({ ...USER, email_confirmed_at: null }, INPUT), 403, /e-mail/);
 });

@@ -10,8 +10,8 @@ create function auth.uid() returns uuid language sql stable as $$ select nullif(
 grant usage on schema auth, public to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role; -- como no Supabase
 
-\ir ../migrations/20261226170000_mensalidade.sql
-\ir ../migrations/20261226170000_mensalidade.sql
+\ir ../migrations/20261226171000_mensalidade.sql
+\ir ../migrations/20261226171000_mensalidade.sql
 
 insert into auth.users values ('00000000-0000-0000-0000-00000000000a'), ('00000000-0000-0000-0000-00000000000b'), ('00000000-0000-0000-0000-00000000000c');
 insert into billing_exempt values ('00000000-0000-0000-0000-00000000000c');
@@ -70,6 +70,16 @@ end $$;
 reset role;
 
 -- apagar a conta mantém o registro da cobrança, sem ligação com a pessoa
+-- cobrança desligada: a assinatura real continua visível, para poder ser cancelada
+update billing_settings set mode = 'off';
+do $$ declare b jsonb; begin
+  perform set_config('test.uid', '00000000-0000-0000-0000-00000000000a', true);
+  b := my_billing();
+  assert b->>'visible' = 'true' and b#>>'{subscription,status}' = 'active' and b->>'can_subscribe' = 'false', b::text;
+  perform set_config('test.uid', '00000000-0000-0000-0000-00000000000b', true);
+  assert my_billing()->>'visible' = 'false';
+end $$;
+
 insert into billing_payments (provider_payment_id, subscription_id, amount_cents, status, due_date) select 'pay_1', id, 2490, 'RECEIVED', current_date from subscriptions;
 delete from auth.users where id = '00000000-0000-0000-0000-00000000000a';
 do $$ begin
