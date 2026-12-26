@@ -14,7 +14,7 @@ const cspPlugin = (url) => ({
   },
 });
 
-// base relativo: funciona na raiz (Vercel/Netlify) e em subpasta (GitHub Pages)
+// base relativo: funciona na raiz (Vercel) e em subpasta (GitHub Pages)
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [
