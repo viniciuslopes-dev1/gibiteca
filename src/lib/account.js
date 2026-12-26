@@ -1,9 +1,10 @@
 // Conta do cliente: cadastro, senha, e-mail, espaço, cópia dos dados e exclusão
 import { sb } from './supabase.js';
-import { callFunction, clearLocalData } from './library.js';
+import { APP, NS } from './appId.js';
+import { callFunction, clearLocalData, isAdmin } from './library.js';
 
 export const MIN_PASSWORD = 10;
-const UID_KEY = 'gibiteca.uid';
+const UID_KEY = NS + '.uid';
 const appUrl = () => location.origin + location.pathname;
 const check = ({ data, error }) => { if (error) throw error; return data; };
 
@@ -74,7 +75,7 @@ export async function claimDevice(uid) {
 
 // ---------- bloqueio ----------
 // Só para mostrar a tela certa: quem barra é o servidor. Sem internet, vale a última resposta.
-const BLOCK_KEY = 'gibiteca.bloqueio';
+const BLOCK_KEY = NS + '.bloqueio';
 export async function blockStatus(uid) {
   const { data, error } = await sb().from('accounts').select('blocked_at, blocked_reason').eq('user_id', uid).maybeSingle();
   if (error) return savedBlock(uid);
@@ -87,6 +88,13 @@ export function savedBlock(uid) {
     const b = JSON.parse(localStorage.getItem(BLOCK_KEY) || 'null');
     return b?.uid === uid ? b : null;
   } catch { return null; }
+}
+
+// ---------- app à venda ou cópia pessoal ----------
+// Só para mostrar a tela certa: quem separa os dados é o servidor. Sem resposta, deixa entrar.
+export async function wrongApp(uid) {
+  const { data } = await sb().from('accounts').select('app').eq('user_id', uid).maybeSingle();
+  return !!data && data.app !== APP && !(await isAdmin());
 }
 
 // ---------- espaço ----------
@@ -134,7 +142,7 @@ export async function deleteAccount(email, password) {
   await signIn(email, password); // o servidor exige senha digitada há pouco
   await callFunction('conta', { action: 'delete' });
   await sb().auth.signOut({ scope: 'local' }).catch(() => {});
-  localStorage.removeItem('gibiteca.auth');
+  localStorage.removeItem(NS + '.auth');
   await clearLocalData();
   localStorage.removeItem(UID_KEY);
 }

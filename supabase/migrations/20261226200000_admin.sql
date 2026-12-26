@@ -1,7 +1,8 @@
--- Área de administrador. Roda DEPOIS de contas (170000), mensalidade (171000), catálogo (172000, que
--- cria public.admins e is_admin()), LGPD (180000) e segurança (190000). Só acrescenta: nenhuma tabela, linha ou política existente é apagada.
+-- Área de administrador. Roda DEPOIS de contas, catálogo (que cria public.admins e is_admin()),
+-- venda e cópia, mensalidade e LGPD. Só acrescenta: nenhuma tabela, linha ou política existente é apagada.
 -- O administrador cuida do catálogo e vê conta, espaço, assinatura e pedidos. As HQs que cada cliente
 -- enviou para a própria estante ele não vê: nenhuma função daqui devolve título, capa ou arquivo.
+-- Clientes, bloqueios e espaço contam só o app à venda; as contas da cópia pessoal ficam de fora.
 
 -- 1) Bloqueio de conta ---------------------------------------------------------
 -- Conta bloqueada entra, vê o motivo, baixa os dados, faz pedidos, cancela a assinatura e apaga a
@@ -105,9 +106,9 @@ returns jsonb language plpgsql stable security definer set search_path = '' as $
 begin
   perform public.admin_guard(false);
   return jsonb_build_object(
-    'clients',   (select count(*) from public.accounts),
-    'blocked',   (select count(*) from public.accounts where blocked_at is not null),
-    'used',      (select coalesce(sum(u.size_bytes), 0) from public.uploads u where public.upload_counts(u)),
+    'clients',   (select count(*) from public.accounts where app = 'venda'),
+    'blocked',   (select count(*) from public.accounts where app = 'venda' and blocked_at is not null),
+    'used',      (select coalesce(sum(u.size_bytes), 0) from public.uploads u where u.app = 'venda' and public.upload_counts(u)),
     'billing',   (select mode from public.billing_settings),
     'paying',    (select count(*) from public.subscriptions where environment = 'on' and status = 'active'),
     'past_due',  (select count(*) from public.subscriptions where environment = 'on' and status = 'past_due'),
@@ -126,10 +127,10 @@ begin
   with base as (
     select a.user_id, u.email, u.last_sign_in_at, a.created_at, a.quota_bytes, a.blocked_at, a.deleting_at,
            exists (select 1 from public.admins ad where ad.user_id = a.user_id) as is_admin,
-           exists (select 1 from public.billing_exempt e where e.user_id = a.user_id) as exempt,
+           public.billing_is_exempt(a.user_id) as exempt,
            public.admin_subscription(a.user_id) as sub
     from public.accounts a join auth.users u on u.id = a.user_id
-    where v_search = '' or strpos(lower(u.email), v_search) > 0
+    where a.app = 'venda' and (v_search = '' or strpos(lower(u.email), v_search) > 0)
   ), hit as (
     select * from base where case p_filter
       when 'bloqueados' then blocked_at is not null
@@ -159,7 +160,7 @@ begin
     'blocked_reason', a.blocked_reason, 'deleting_at', a.deleting_at,
     'is_me', a.user_id = v_me,
     'is_admin', exists (select 1 from public.admins ad where ad.user_id = a.user_id),
-    'exempt', exists (select 1 from public.billing_exempt e where e.user_id = a.user_id),
+    'exempt', public.billing_is_exempt(a.user_id),
     'used', (select coalesce(sum(f.size_bytes), 0) from public.uploads f where f.user_id = a.user_id and public.upload_counts(f)),
     'files', (select count(*) from public.uploads f where f.user_id = a.user_id and f.status = 'stored'),
     'billing', (select mode from public.billing_settings),
@@ -329,6 +330,9 @@ create function public.admin_allow_email(p_email text)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   perform public.admin_guard(true);
+  if exists (select 1 from public.signup_allowlist where email = lower(trim(p_email)) and app = 'copia') then
+    raise exception 'Este e-mail já está convidado para a cópia pessoal. Use outro.';
+  end if;
   insert into public.signup_allowlist (email) values (lower(trim(p_email))) on conflict do nothing;
 end $$;
 

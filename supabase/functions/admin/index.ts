@@ -16,6 +16,7 @@ serve('admin', async (body, req) => {
   const allow = await asCaller.rpc('admin_allow_email', { p_email: email });
   if (allow.error?.message === 'login_antigo') throw new Refused('Digite sua senha para continuar.', 403, 'login_antigo');
   if (allow.error?.code === '42501') throw new Refused('Esta área é só para administradores.', 403, 'negado');
+  if (allow.error?.code === 'P0001') throw new Refused(allow.error.message, 409, 'da_copia');
   if (allow.error) throw allow.error;
   const { data, error } = await c.sb.auth.admin.createUser({ email, password, email_confirm: true });
   if (error?.code === 'email_exists') throw new Refused('Já existe uma conta com este e-mail.', 409, 'ja_existe');

@@ -77,7 +77,7 @@ Testes contra um Supabase local (precisa de Docker): `tests/integration/up.sh &&
 Em Configurações → Abrir administração, só para quem está em `admins`. Quem barra é o banco: toda função `admin_*` passa por `admin_guard()`.
 
 - **O que faz:** lista clientes, espaço e assinatura; bloqueia conta; muda o limite; dá e tira acesso de administrador; responde pedidos sobre dados; cuida do catálogo; cria contas de teste.
-- **O que não faz:** mostrar as HQs que o cliente enviou para a própria estante.
+- **O que não faz:** mostrar as HQs que o cliente enviou para a própria estante, nem as contas da cópia pessoal. Na cópia, a área não aparece.
 - **Mudanças em contas e pedidos** exigem senha digitada nos últimos 15 minutos.
 - **Registro:** `admin_log` guarda quem fez o quê por 5 anos, sem e-mails. Ninguém altera pelo app nem pela chave do servidor.
 - **Conta bloqueada:** não lê, não baixa nem envia. Ainda baixa os próprios dados, faz pedidos, cancela a assinatura e apaga a conta. Um link de download já entregue vale até uma hora. A cobrança não para sozinha.
@@ -88,7 +88,7 @@ Em Configurações → Abrir administração, só para quem está em `admins`. Q
   -- depois de criar a conta e confirmar o e-mail:
   insert into public.admins (user_id) select id from auth.users where email = lower('voce@exemplo.com') and email_confirmed_at is not null;
   ```
-- **Publicar:** a migração `20261226200000_admin.sql` precisa das de contas, mensalidade, catálogo e LGPD já aplicadas. Depois dela, as funções `r2`, `conta` e `admin`, e por fim o app. O teste `admin.test.js` também precisa de todas elas na pasta `supabase/migrations`.
+- **Publicar:** a migração `20261226200000_admin.sql` precisa das de contas, mensalidade, catálogo, venda e cópia, e LGPD já aplicadas. Depois dela, as funções `r2`, `conta` e `admin`, e por fim o app. O teste `admin.test.js` também precisa de todas elas na pasta `supabase/migrations`.
 
 ## Cloudflare R2
 
@@ -99,3 +99,16 @@ Em Configurações → Abrir administração, só para quem está em `admins`. Q
    ```
 3. Em R2 → Manage API tokens, crie um token "Object Read & Write" só para esse bucket.
 4. No Supabase, em Edge Functions → Secrets, crie `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (e `R2_BUCKET`, se o nome não for `gibiteca`).
+
+### App à venda e cópia pessoal
+
+O mesmo código e o mesmo Supabase servem dois apps. `VITE_APP=copia` no build gera a cópia de uso pessoal; sem ela, sai o app à venda (`src/lib/appId.js`). A coluna `app` (`venda` ou `copia`) em `comics`, `uploads` e `accounts` diz de quem é cada coisa, e o servidor separa: cliente não vê HQ da cópia, conta da cópia não vê o catálogo de venda. Administradores entram nos dois.
+
+| | HQs | Segredos no Supabase | Bucket padrão |
+|---|---|---|---|
+| `venda` | catálogo e estantes dos clientes | `R2_APP_ACCOUNT_ID`, `R2_APP_ACCESS_KEY_ID`, `R2_APP_SECRET_ACCESS_KEY`, `R2_APP_BUCKET` | `hqverso` |
+| `copia` | estante pessoal do dono | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | `gibiteca` |
+
+- **Não troque os valores de `R2_*`**: as HQs antigas parariam de abrir.
+- Sem os segredos `R2_APP_*`, o app à venda não aceita envios.
+- Para cadastrar um e-mail só na cópia, rode no SQL Editor `select public.convidar_para_copia('email');`. A pessoa cria a conta na cópia e lê a estante do dono, sem enviar nem alterar.

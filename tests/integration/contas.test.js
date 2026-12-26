@@ -54,11 +54,15 @@ async function upload(u, size = 100, comicId = crypto.randomUUID()) {
   ok(await u.c.from('comics').insert({ id: comicId, title: 'HQ', format: 'pdf', storage: 'r2', file_path: r.filePath, cover_path: cover, file_size: size }));
   return { id: comicId, key: r.filePath, cover };
 }
-const r2Keys = async () => (await fetch(`${R2}/_keys`)).json();
+const r2Keys = async (bucket = '') => (await fetch(`${R2}/_keys?bucket=${bucket}`)).json();
 
 let A, B, hqA;
 before(async () => {
   await fetch(`${R2}/_plant?key=${DONO}/${HQ_DONO}/comic.pdf`, { method: 'POST', body: 'arquivo do dono' });
+  // a HQ do dono nasce na cópia; estes testes a usam como HQ do catálogo de venda
+  const [hq] = ok(await admin.from('comics').select('app, in_catalog').eq('id', HQ_DONO));
+  if (hq.app === 'copia') assert.equal(hq.in_catalog, false);
+  ok(await admin.from('comics').update({ app: 'venda', in_catalog: true }).eq('id', HQ_DONO));
 });
 
 test('cadastro fechado recusa quem não foi convidado e aceita convidado', async () => {
@@ -123,6 +127,7 @@ test('envio completo: reserva, confere, grava e conta no espaço', async () => {
 test('cliente não vê, baixa, altera nem apaga nada de outro cliente ou da estante própria do dono', async () => {
   const donoCover = `${DONO}/${HQ_DONO}/cover.jpg`;
   ok(await admin.from('comics').update({ in_catalog: false }).eq('id', HQ_DONO));
+  assert.equal(ok(await B.c.from('comics').select('id')).length, 0); // fora do catálogo, some a lista (e a capa, abaixo)
   for (const [key, id, cover] of [[hqA.key, hqA.id, hqA.cover], [`${DONO}/${HQ_DONO}/comic.pdf`, HQ_DONO, donoCover]]) {
     assert.deepEqual(ok(await B.c.from('comics').select('*').eq('id', id)), []);
     assert.equal((await fn(B.c, 'r2', { action: 'get', keys: [key] })).status, 403);
@@ -197,6 +202,50 @@ test('convidado cria conta com o cadastro fechado e lê o catálogo, mesmo com H
   ok(await admin.from('app_config').update({ signup_open: true }).eq('id', true));
 });
 
+test('app à venda e cópia pessoal não se misturam', async () => {
+  const comicId = crypto.randomUUID();
+  const dono = client();
+  ok(await dono.auth.signInWithPassword({ email: 'dono@teste.local', password: 'senha-de-teste-1' }));
+  // o que o cliente envia vai para a conta nova do R2, e ele não envia para a cópia
+  assert.ok((await r2Keys('hqverso')).includes(hqA.key));
+  assert.ok(!(await r2Keys('gibiteca')).includes(hqA.key));
+  assert.equal((await fn(A.c, 'r2', { action: 'put', app: 'copia', comicId, ext: 'pdf', size: 40 })).code, 'so_leitura');
+  // o dono envia pela cópia: fica na conta antiga, e repetir o pedido não muda de lugar
+  assert.equal((await fn(dono, 'r2', { action: 'put', app: 'copia', comicId, ext: 'pdf', size: 40 })).status, 200);
+  const r = await fn(dono, 'r2', { action: 'put', comicId, ext: 'pdf', size: 40 });
+  assert.equal((await putFile(r, new Uint8Array(40))).status, 200);
+  assert.equal((await fn(dono, 'r2', { action: 'confirm', comicId })).status, 200);
+  assert.ok((await r2Keys('gibiteca')).includes(r.filePath));
+  assert.ok(!(await r2Keys('hqverso')).includes(r.filePath));
+  const cover = r.filePath.replace('comic.pdf', 'cover.jpg');
+  ok(await dono.storage.from('comics').upload(cover, jpg, { contentType: 'image/jpeg' }));
+  const row = ok(await dono.from('comics').insert({ id: comicId, title: 'Pessoal', format: 'pdf', storage: 'r2', file_path: r.filePath, cover_path: cover, file_size: 40 }).select().single());
+  assert.equal(row.app, 'copia'); // quem decide é o arquivo enviado, não o navegador
+  assert.equal(ok(await dono.from('comics').update({ app: 'venda' }).eq('id', comicId).select().single()).app, 'copia');
+  assert.ok((await dono.from('comics').update({ in_catalog: true }).eq('id', comicId)).error);
+
+  // convite só para a cópia
+  assert.ok((await A.c.rpc('convidar_para_copia', { p_email: mailOf('x') })).error);
+  assert.equal(ok(await admin.rpc('convidar_para_copia', { p_email: A.email })), 'ja_e_cliente');
+  assert.equal(ok(await admin.rpc('convidar_para_copia', { p_email: ` ${mailOf('amigo').toUpperCase()} ` })), 'ok');
+  const amigo = await newClient('amigo');
+  assert.equal(ok(await amigo.c.from('accounts').select('app').single()).app, 'copia');
+  assert.equal(ok(await A.c.from('accounts').select('app').single()).app, 'venda');
+  // lê a estante pessoal do dono, e nada da venda
+  assert.deepEqual(ok(await amigo.c.from('comics').select('id')).map((x) => x.id), [comicId]);
+  assert.equal((await fetch((await fn(amigo.c, 'r2', { action: 'get', keys: [r.filePath] })).urls[0])).status, 200);
+  ok(await amigo.c.storage.from('comics').createSignedUrl(cover, 60));
+  assert.equal((await fn(amigo.c, 'r2', { action: 'get', keys: [hqA.key] })).status, 403);
+  for (const app of ['venda', 'copia']) assert.equal((await fn(amigo.c, 'r2', { action: 'put', app, comicId: crypto.randomUUID(), ext: 'pdf', size: 40 })).code, 'so_leitura');
+  assert.equal((await fn(amigo.c, 'r2', { action: 'delete', keys: [r.filePath] })).status, 403);
+  // o cliente não vê nada da cópia
+  assert.deepEqual(ok(await B.c.from('comics').select('id').eq('app', 'copia')), []);
+  assert.equal((await fn(B.c, 'r2', { action: 'get', keys: [r.filePath] })).status, 403);
+  assert.ok((await B.c.storage.from('comics').createSignedUrl(cover, 60)).error);
+  assert.equal((await fn(dono, 'r2', { action: 'delete', keys: [r.filePath] })).status, 200);
+  assert.ok(!(await r2Keys('gibiteca')).includes(r.filePath));
+});
+
 test('sem login, nada é visível', async () => {
   const c = client();
   for (const t of ['comics', 'comic_bubbles', 'comic_progress', 'library_members']) {
@@ -216,11 +265,14 @@ test('cliente não se declara dono da estante de outro e-mail', async () => {
 test('a leitora convidada continua lendo a estante do dono, só para ler', async () => {
   const c = client();
   ok(await c.auth.signInWithPassword({ email: 'leitora@teste.local', password: 'senha-de-teste-1' }));
+  assert.deepEqual(ok(await c.from('comics').select('id')), []); // no catálogo de venda, ela não vê
+  ok(await admin.from('comics').update({ app: 'copia', in_catalog: false }).eq('id', HQ_DONO));
   assert.deepEqual(ok(await c.from('comics').select('id')).map((x) => x.id), [HQ_DONO]);
   const key = `${DONO}/${HQ_DONO}/comic.pdf`;
   assert.equal(await (await fetch((await fn(c, 'r2', { action: 'get', keys: [key] })).urls[0])).text(), 'arquivo do dono');
   assert.equal((await fn(c, 'r2', { action: 'delete', keys: [key] })).status, 403);
   ok(await c.from('comic_progress').upsert({ comic_id: HQ_DONO, current_page: 3 }, { onConflict: 'user_id,comic_id' }));
+  ok(await admin.from('comics').update({ app: 'venda', in_catalog: true }).eq('id', HQ_DONO));
 });
 
 test('cliente não mexe no próprio limite nem nas tabelas do servidor', async () => {
@@ -282,7 +334,7 @@ test('link de envio só aceita o tamanho e o tipo reservados', async () => {
   assert.equal((await putFile(r, new Uint8Array(10), 'text/html')).status, 403);
   assert.equal((await fn(A.c, 'r2', { action: 'confirm', comicId })).code, 'nao_chegou');
   // mesmo que algo maior apareça no R2, a conferência recusa e apaga
-  await fetch(`${R2}/_plant?key=${r.filePath}`, { method: 'POST', body: new Uint8Array(5000) });
+  await fetch(`${R2}/_plant?bucket=hqverso&key=${r.filePath}`, { method: 'POST', body: new Uint8Array(5000) });
   assert.equal((await fn(A.c, 'r2', { action: 'confirm', comicId })).code, 'nao_confere');
   assert.ok(!(await r2Keys()).includes(r.filePath));
 });
@@ -320,7 +372,7 @@ test('apagar a conta leva arquivos, capas, linhas e login, e não toca nos outro
   const hq = await upload(u, 50);
   ok(await u.c.from('comic_bubbles').insert({ comic_id: hq.id, page: 0, boxes: [], edited: true }));
   ok(await u.c.from('comic_progress').insert({ comic_id: hq.id, current_page: 1 }));
-  await fetch(`${R2}/_plant?key=${u.id}/${crypto.randomUUID()}/comic.pdf`, { method: 'POST', body: 'solto' });
+  await fetch(`${R2}/_plant?bucket=hqverso&key=${u.id}/${crypto.randomUUID()}/comic.pdf`, { method: 'POST', body: 'solto' });
   const r = await fn(u.c, 'conta', { action: 'delete' });
   assert.equal(r.status, 200, JSON.stringify(r));
   const keys = await r2Keys();
@@ -358,7 +410,7 @@ test('conta do catálogo não é apagada por engano; conta em exclusão não env
 test('faxina termina exclusão interrompida e solta reserva abandonada', async () => {
   const u = await newClient('interrompida');
   const old = new Date(Date.now() - 30 * 3600e3).toISOString();
-  await fetch(`${R2}/_plant?key=${u.id}/${crypto.randomUUID()}/comic.pdf`, { method: 'POST', body: 'x' });
+  await fetch(`${R2}/_plant?bucket=hqverso&key=${u.id}/${crypto.randomUUID()}/comic.pdf`, { method: 'POST', body: 'x' });
   ok(await admin.rpc('start_account_deletion', { p_user: u.id }));
   ok(await admin.from('account_deletions').update({ requested_at: old }).eq('user_id', u.id));
   const antigo = crypto.randomUUID(), recente = crypto.randomUUID(), anos = (n) => new Date(Date.now() - n * 366 * 24 * 3600e3).toISOString();

@@ -1,5 +1,5 @@
 // Área de administrador contra um Supabase de verdade no Docker (antes: tests/integration/up.sh).
-// Precisa das migrações de contas, mensalidade, LGPD e segurança, além da de administrador.
+// Precisa das migrações de contas, mensalidade, catálogo, venda e cópia e LGPD, além da de administrador.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createClient } from '@supabase/supabase-js';
@@ -47,8 +47,14 @@ const calls = (id) => [
 ];
 const TABLES = ['admins', 'admin_log'];
 
+const HQ_DONO = 'bbbbbbbb-0000-4000-8000-000000000001', HQ_PESSOAL = crypto.randomUUID();
 let D, A, B, hqA;
 before(async () => {
+  // a HQ do banco de teste nasce na cópia: aqui ela é a do catálogo de venda, e outra fica na estante pessoal
+  await fetch('http://127.0.0.1:59000/_plant?bucket=hqverso&key=' + `${DONO}/${HQ_DONO}/comic.pdf`, { method: 'POST', body: 'x' });
+  ok(await service.from('comics').update({ app: 'venda', in_catalog: true }).eq('id', HQ_DONO));
+  ok(await service.from('uploads').update({ app: 'venda' }).eq('comic_id', HQ_DONO));
+  ok(await service.from('comics').insert({ id: HQ_PESSOAL, user_id: DONO, title: 'Pessoal', format: 'pdf', storage: 'r2', file_path: `${DONO}/${HQ_PESSOAL}/comic.pdf`, file_size: 1, app: 'copia' }));
   ok(await service.from('app_config').update({ signup_open: true }).eq('id', true));
   [D, A, B] = await Promise.all([login('dono@teste.local', 'senha-de-teste-1'), newClient('a'), newClient('b')]);
   hqA = await upload(A);
@@ -89,7 +95,12 @@ test('administrador vê conta, espaço e assinatura, e não vê as HQs', async (
   assert.equal(ok(await D.c.rpc('admin_clients', { p_search: '%' })).total, 0);
   const one = ok(await D.c.rpc('admin_client', { p_user: A.id }));
   assert.equal(one.files, 1); assert.equal(one.payments[0].amount_cents, 2490); assert.equal(one.sub.price_cents, 2490);
-  assert.ok(ok(await D.c.rpc('admin_summary')).clients >= 4);
+  const total = ok(await service.from('accounts').select('user_id').eq('app', 'venda')).length;
+  assert.equal(ok(await D.c.rpc('admin_summary')).clients, total);
+  assert.equal(ok(await D.c.rpc('admin_clients')).total, total);
+  // quem é só da cópia pessoal não é cliente
+  assert.equal(ok(await service.from('accounts').select('app').eq('user_id', LEITORA).single()).app, 'copia');
+  assert.equal(ok(await D.c.rpc('admin_clients', { p_search: 'leitora@teste.local' })).total, 0);
   assert.ok(!JSON.stringify([list, one]).match(/secreto|comic\.pdf/));
   assert.deepEqual(ok(await D.c.from('comics').select('id').eq('id', hqA.id)), []);
   assert.equal((await fn(D.c, 'r2', { action: 'get', keys: [hqA.key] })).status, 403);
@@ -181,9 +192,12 @@ test('conta de teste: só administrador cria, e ela entra e lê o catálogo com 
   const r = await make(D);
   assert.equal(r.status, 200, JSON.stringify(r));
   assert.equal((await make(D)).code, 'ja_existe');
+  const amigo = `adm-amigo-${run}@teste.local`;
+  assert.equal(ok(await service.rpc('convidar_para_copia', { p_email: amigo })), 'ok');
+  assert.equal((await make(D, { email: amigo })).code, 'da_copia');
   const T = await login(email, PW);
-  const seen = ok(await T.c.from('comics').select('id, in_catalog'));
-  assert.ok(seen.length > 0 && seen.every((c) => c.in_catalog));
+  const seen = ok(await T.c.from('comics').select('id, in_catalog, app'));
+  assert.ok(seen.length > 0 && seen.every((c) => c.in_catalog && c.app === 'venda'));
   assert.equal(ok(await T.c.rpc('is_admin')), false);
   const log = ok(await D.c.rpc('admin_log_page', { p_target: T.id }));
   assert.deepEqual(log.map((l) => l.action), ['criar_conta']);

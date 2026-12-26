@@ -4,6 +4,7 @@ import { clearFileCache, storageEstimate, cachedIds } from '../lib/cache.js';
 import { useReaderSettings } from '../lib/settings.js';
 import { formatBytes } from '../lib/meta.js';
 import { isAdmin } from '../lib/library.js';
+import { IS_COPY } from '../lib/appId.js';
 import { go } from '../App.jsx';
 import { ReaderSettingsBody } from './ReaderSettings.jsx';
 import { IconBack } from './icons.jsx';
@@ -15,7 +16,7 @@ export default function SettingsPage({ session }) {
   const refresh = () => { storageEstimate().then(setEst); cachedIds().then((k) => setNCached(k.length)); };
   useEffect(refresh, []);
   const [admin, setAdmin] = useState(false);
-  useEffect(() => { isAdmin().then(setAdmin).catch(() => {}); }, []);
+  useEffect(() => { if (!IS_COPY) isAdmin().then(setAdmin).catch(() => {}); }, []);
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
   return (
