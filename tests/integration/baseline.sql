@@ -68,6 +68,17 @@ end $$;
 revoke execute on function public.gibiteca_only_owner() from public, anon, authenticated;
 create trigger gibiteca_only_owner before insert on auth.users for each row execute function public.gibiteca_only_owner();
 
+create table public.waitlist (
+  id bigint generated always as identity primary key,
+  email text not null check (char_length(email) between 6 and 254 and email = lower(email) and email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  created_at timestamptz not null default now()
+);
+create unique index waitlist_email_key on public.waitlist (email);
+alter table public.waitlist enable row level security;
+revoke all on public.waitlist from anon, authenticated;
+grant insert (email) on public.waitlist to anon, authenticated;
+create policy "qualquer pessoa entra na lista" on public.waitlist for insert to anon, authenticated with check (true);
+
 -- estante que já existia, com uma leitora convidada
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at, confirmation_token, recovery_token, email_change, email_change_token_new)
 select '00000000-0000-0000-0000-000000000000', i::uuid, 'authenticated', 'authenticated', e, extensions.crypt('senha-de-teste-1', extensions.gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}', '{}', now(), now(), '', '', '', ''

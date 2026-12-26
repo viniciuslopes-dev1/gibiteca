@@ -139,7 +139,10 @@ test('cliente não vê, baixa, altera nem apaga nada de outro cliente ou do dono
 
 test('sem login, nada é visível', async () => {
   const c = client();
-  for (const t of ['comics', 'comic_bubbles', 'comic_progress', 'library_members']) assert.deepEqual(ok(await c.from(t).select('*')), []);
+  for (const t of ['comics', 'comic_bubbles', 'comic_progress', 'library_members']) {
+    const { data, error } = await c.from(t).select('*'); // vazio ou proibido, conforme as permissões do visitante
+    assert.ok(error ? error.code === '42501' : data.length === 0, t);
+  }
   for (const t of ['accounts', 'uploads', 'signup_allowlist', 'account_deletions']) assert.ok((await c.from(t).select('*')).error);
   assert.equal((await fn(c, 'r2', { action: 'get', keys: [hqA.key] })).status, 401);
   assert.equal((await fn(c, 'conta', { action: 'delete' })).status, 401);
@@ -235,6 +238,7 @@ test('não entra HQ sem arquivo conferido, nem arquivo solto no bucket de capas'
   assert.ok((await s.upload(`${A.id}/${id}/cover.jpg`, jpg, { contentType: 'image/jpeg' })).error);
   assert.ok((await s.upload(`${A.id}/${hqA.id}/filme.jpg`, jpg, { contentType: 'image/jpeg' })).error);
   assert.ok((await s.upload(hqA.cover, new Blob(['<html>']), { contentType: 'text/html', upsert: true })).error);
+  assert.ok((await s.upload(hqA.cover, new Blob([new Uint8Array(600 * 1024)]), { contentType: 'image/jpeg', upsert: true })).error, 'capa grande demais');
   assert.ok((await s.move(hqA.cover, `${A.id}/${hqA.id}/outro.jpg`)).error);
 });
 
