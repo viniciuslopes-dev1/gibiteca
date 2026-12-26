@@ -59,6 +59,10 @@ const r2Keys = async (bucket = '') => (await fetch(`${R2}/_keys?bucket=${bucket}
 let A, B, hqA;
 before(async () => {
   await fetch(`${R2}/_plant?key=${DONO}/${HQ_DONO}/comic.pdf`, { method: 'POST', body: 'arquivo do dono' });
+  // a HQ do dono nasce na cópia; estes testes a usam como HQ do catálogo de venda
+  const [hq] = ok(await admin.from('comics').select('app, in_catalog').eq('id', HQ_DONO));
+  if (hq.app === 'copia') assert.equal(hq.in_catalog, false);
+  ok(await admin.from('comics').update({ app: 'venda', in_catalog: true }).eq('id', HQ_DONO));
 });
 
 test('cadastro fechado recusa quem não foi convidado e aceita convidado', async () => {
@@ -198,28 +202,47 @@ test('convidado cria conta com o cadastro fechado e lê o catálogo, mesmo com H
   ok(await admin.from('app_config').update({ signup_open: true }).eq('id', true));
 });
 
-test('o que os clientes enviam fica separado da estante pessoal do dono', async () => {
+test('app à venda e cópia pessoal não se misturam', async () => {
+  const comicId = crypto.randomUUID();
+  const dono = client();
+  ok(await dono.auth.signInWithPassword({ email: 'dono@teste.local', password: 'senha-de-teste-1' }));
+  // o que o cliente envia vai para a conta nova do R2, e ele não envia para a cópia
   assert.ok((await r2Keys('hqverso')).includes(hqA.key));
   assert.ok(!(await r2Keys('gibiteca')).includes(hqA.key));
-  assert.equal(await (await fetch((await fn(A.c, 'r2', { action: 'get', keys: [hqA.key] })).urls[0])).status, 200);
-  const comicId = crypto.randomUUID();
-  assert.equal((await fn(A.c, 'r2', { action: 'put', comicId, ext: 'pdf', size: 40, pessoal: true })).status, 403);
-  // a cópia pessoal do dono envia para o armazenamento antigo, e só ele vê a HQ
-  const c = client();
-  const { user } = ok(await c.auth.signInWithPassword({ email: 'dono@teste.local', password: 'senha-de-teste-1' }));
-  const put = (extra) => fn(c, 'r2', { action: 'put', comicId, ext: 'pdf', size: 40, ...extra });
-  await put({ pessoal: true });
-  const r = await put({}); // repetir o pedido não muda de lugar
+  assert.equal((await fn(A.c, 'r2', { action: 'put', app: 'copia', comicId, ext: 'pdf', size: 40 })).code, 'so_leitura');
+  // o dono envia pela cópia: fica na conta antiga, e repetir o pedido não muda de lugar
+  assert.equal((await fn(dono, 'r2', { action: 'put', app: 'copia', comicId, ext: 'pdf', size: 40 })).status, 200);
+  const r = await fn(dono, 'r2', { action: 'put', comicId, ext: 'pdf', size: 40 });
   assert.equal((await putFile(r, new Uint8Array(40))).status, 200);
-  assert.equal((await fn(c, 'r2', { action: 'confirm', comicId })).status, 200);
-  assert.equal(user.id, DONO);
+  assert.equal((await fn(dono, 'r2', { action: 'confirm', comicId })).status, 200);
   assert.ok((await r2Keys('gibiteca')).includes(r.filePath));
   assert.ok(!(await r2Keys('hqverso')).includes(r.filePath));
-  ok(await c.from('comics').insert({ id: comicId, title: 'Pessoal', format: 'pdf', storage: 'r2', file_path: r.filePath, file_size: 40 }));
-  assert.deepEqual(ok(await B.c.from('comics').select('id').eq('id', comicId)), []);
+  const cover = r.filePath.replace('comic.pdf', 'cover.jpg');
+  ok(await dono.storage.from('comics').upload(cover, jpg, { contentType: 'image/jpeg' }));
+  const row = ok(await dono.from('comics').insert({ id: comicId, title: 'Pessoal', format: 'pdf', storage: 'r2', file_path: r.filePath, cover_path: cover, file_size: 40 }).select().single());
+  assert.equal(row.app, 'copia'); // quem decide é o arquivo enviado, não o navegador
+  assert.equal(ok(await dono.from('comics').update({ app: 'venda' }).eq('id', comicId).select().single()).app, 'copia');
+  assert.ok((await dono.from('comics').update({ in_catalog: true }).eq('id', comicId)).error);
+
+  // convite só para a cópia
+  assert.ok((await A.c.rpc('convidar_para_copia', { p_email: mailOf('x') })).error);
+  assert.equal(ok(await admin.rpc('convidar_para_copia', { p_email: A.email })), 'ja_e_cliente');
+  assert.equal(ok(await admin.rpc('convidar_para_copia', { p_email: ` ${mailOf('amigo').toUpperCase()} ` })), 'ok');
+  const amigo = await newClient('amigo');
+  assert.equal(ok(await amigo.c.from('accounts').select('app').single()).app, 'copia');
+  assert.equal(ok(await A.c.from('accounts').select('app').single()).app, 'venda');
+  // lê a estante pessoal do dono, e nada da venda
+  assert.deepEqual(ok(await amigo.c.from('comics').select('id')).map((x) => x.id), [comicId]);
+  assert.equal((await fetch((await fn(amigo.c, 'r2', { action: 'get', keys: [r.filePath] })).urls[0])).status, 200);
+  ok(await amigo.c.storage.from('comics').createSignedUrl(cover, 60));
+  assert.equal((await fn(amigo.c, 'r2', { action: 'get', keys: [hqA.key] })).status, 403);
+  for (const app of ['venda', 'copia']) assert.equal((await fn(amigo.c, 'r2', { action: 'put', app, comicId: crypto.randomUUID(), ext: 'pdf', size: 40 })).code, 'so_leitura');
+  assert.equal((await fn(amigo.c, 'r2', { action: 'delete', keys: [r.filePath] })).status, 403);
+  // o cliente não vê nada da cópia
+  assert.deepEqual(ok(await B.c.from('comics').select('id').eq('app', 'copia')), []);
   assert.equal((await fn(B.c, 'r2', { action: 'get', keys: [r.filePath] })).status, 403);
-  assert.equal(await (await fetch((await fn(c, 'r2', { action: 'get', keys: [r.filePath] })).urls[0])).status, 200);
-  assert.equal((await fn(c, 'r2', { action: 'delete', keys: [r.filePath] })).status, 200);
+  assert.ok((await B.c.storage.from('comics').createSignedUrl(cover, 60)).error);
+  assert.equal((await fn(dono, 'r2', { action: 'delete', keys: [r.filePath] })).status, 200);
   assert.ok(!(await r2Keys('gibiteca')).includes(r.filePath));
 });
 
@@ -242,11 +265,14 @@ test('cliente não se declara dono da estante de outro e-mail', async () => {
 test('a leitora convidada continua lendo a estante do dono, só para ler', async () => {
   const c = client();
   ok(await c.auth.signInWithPassword({ email: 'leitora@teste.local', password: 'senha-de-teste-1' }));
+  assert.deepEqual(ok(await c.from('comics').select('id')), []); // no catálogo de venda, ela não vê
+  ok(await admin.from('comics').update({ app: 'copia', in_catalog: false }).eq('id', HQ_DONO));
   assert.deepEqual(ok(await c.from('comics').select('id')).map((x) => x.id), [HQ_DONO]);
   const key = `${DONO}/${HQ_DONO}/comic.pdf`;
   assert.equal(await (await fetch((await fn(c, 'r2', { action: 'get', keys: [key] })).urls[0])).text(), 'arquivo do dono');
   assert.equal((await fn(c, 'r2', { action: 'delete', keys: [key] })).status, 403);
   ok(await c.from('comic_progress').upsert({ comic_id: HQ_DONO, current_page: 3 }, { onConflict: 'user_id,comic_id' }));
+  ok(await admin.from('comics').update({ app: 'venda', in_catalog: true }).eq('id', HQ_DONO));
 });
 
 test('cliente não mexe no próprio limite nem nas tabelas do servidor', async () => {

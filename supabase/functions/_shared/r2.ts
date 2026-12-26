@@ -1,9 +1,9 @@
 // Cloudflare R2 pela API do S3. As chaves ficam só nos segredos das Edge Functions.
-// São dois armazenamentos, em contas separadas: "pessoal" (segredos R2_*) guarda a estante do dono
-// e "app" (segredos R2_APP_*) guarda o que os clientes enviam. A coluna uploads.store diz onde está cada arquivo.
+// São dois armazenamentos, em contas separadas: "copia" (segredos R2_*) guarda a estante pessoal do dono
+// e "venda" (segredos R2_APP_*) guarda as HQs do app à venda. A coluna uploads.app diz onde está cada arquivo.
 import { AwsClient, AwsV4Signer } from 'npm:aws4fetch@1.0.20';
 
-export type StoreName = 'pessoal' | 'app';
+export type App = 'venda' | 'copia';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // o prazo vale para começar o envio, que o app faz logo em seguida
@@ -77,14 +77,13 @@ function open(prefix: string, defaultBucket: string) {
   };
 }
 
-const stores = { pessoal: open('R2_', 'gibiteca'), app: open('R2_APP_', 'hqverso') };
-export const configured = !!(stores.pessoal || stores.app);
-// enquanto a conta nova não tiver segredos, tudo continua no armazenamento de sempre
-export const storeForApp: StoreName = stores.app ? 'app' : 'pessoal';
+const stores = { copia: open('R2_', 'gibiteca'), venda: open('R2_APP_', 'hqverso') };
+export const configured = !!(stores.copia || stores.venda);
+export const ready = (app: App) => !!stores[app];
 
-export function store(name: StoreName) {
-  const s = stores[name];
-  if (!s) throw new Error(`R2 sem segredos: ${name}`);
+export function store(app: App) {
+  const s = stores[app];
+  if (!s) throw new Error(`R2 sem segredos: ${app}`);
   return s;
 }
 

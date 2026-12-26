@@ -1,6 +1,7 @@
+import { NS } from './appId.js';
 import { createClient } from '@supabase/supabase-js';
 
-const LS_KEY = 'gibiteca.supabase';
+const LS_KEY = NS + '.supabase';
 
 // Projeto "gibiteca" no Supabase. A chave publicável é feita para ficar no navegador;
 // quem protege os dados são as regras RLS (cada usuário só vê as próprias HQs).
@@ -34,7 +35,7 @@ export function sb() {
   const cfg = getConfig();
   if (!cfg) return null;
   client = createClient(cfg.url, cfg.key, {
-    auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gibiteca.auth' },
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: NS + '.auth' },
   });
   return client;
 }
@@ -43,7 +44,7 @@ export function sb() {
 // responde "sem sessão", mas mantém esta cópia; ela só some ao sair ou se o servidor a recusar.
 export function storedSession() {
   try {
-    const s = JSON.parse(localStorage.getItem('gibiteca.auth') || 'null');
+    const s = JSON.parse(localStorage.getItem(NS + '.auth') || 'null');
     return s?.user && s.refresh_token ? s : null;
   } catch { return null; }
 }

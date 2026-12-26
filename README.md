@@ -82,15 +82,15 @@ Testes contra um Supabase local (precisa de Docker): `tests/integration/up.sh &&
 3. Em R2 → Manage API tokens, crie um token "Object Read & Write" só para esse bucket.
 4. No Supabase, em Edge Functions → Secrets, crie `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (e `R2_BUCKET`, se o nome não for `gibiteca`).
 
-### Dois armazenamentos
+### App à venda e cópia pessoal
 
-O mesmo Supabase usa dois buckets, em contas separadas da Cloudflare. `uploads.store` diz onde está cada arquivo.
+O mesmo código e o mesmo Supabase servem dois apps. `VITE_APP=copia` no build gera a cópia de uso pessoal; sem ela, sai o app à venda (`src/lib/appId.js`). A coluna `app` (`venda` ou `copia`) em `comics`, `uploads` e `accounts` diz de quem é cada coisa, e o servidor separa: cliente não vê HQ da cópia, conta da cópia não vê o catálogo de venda. Administradores entram nos dois.
 
-| | Guarda | Segredos | Bucket padrão |
+| | HQs | Segredos no Supabase | Bucket padrão |
 |---|---|---|---|
-| `app` | o que os clientes enviam | `R2_APP_ACCOUNT_ID`, `R2_APP_ACCESS_KEY_ID`, `R2_APP_SECRET_ACCESS_KEY`, `R2_APP_BUCKET` | `hqverso` |
-| `pessoal` | a estante pessoal do dono | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | `gibiteca` |
+| `venda` | catálogo e estantes dos clientes | `R2_APP_ACCOUNT_ID`, `R2_APP_ACCESS_KEY_ID`, `R2_APP_SECRET_ACCESS_KEY`, `R2_APP_BUCKET` | `hqverso` |
+| `copia` | estante pessoal do dono | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | `gibiteca` |
 
-- Enquanto os segredos `R2_APP_*` não existirem, tudo vai para o `pessoal`. Quando existirem, os envios novos vão para o `app`; nada muda de lugar.
 - **Não troque os valores de `R2_*`**: as HQs antigas parariam de abrir.
-- A cópia de uso pessoal envia para o `pessoal` mandando `pessoal: true` na ação `put`. Só administradores podem.
+- Sem os segredos `R2_APP_*`, o app à venda não aceita envios.
+- Para cadastrar um e-mail só na cópia, rode no SQL Editor `select public.convidar_para_copia('email');`. A pessoa cria a conta na cópia e lê a estante do dono, sem enviar nem alterar.

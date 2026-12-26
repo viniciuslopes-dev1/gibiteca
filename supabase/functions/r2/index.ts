@@ -15,6 +15,7 @@ const KEY = new RegExp(`^(${UUID})/${UUID}/comic\\.(${Object.keys(TYPES).join('|
 const ID = new RegExp(`^${UUID}$`);
 
 const REFUSALS: Record<string, [string, number]> = {
+  so_leitura: ['Sua conta só lê esta estante.', 403],
   conta_encerrada: ['Esta conta está sendo encerrada.', 403],
   sem_assinatura: ['Sua assinatura não está ativa. As HQs que você já tem continuam disponíveis. Para enviar novas, abra Configurações e veja a seção Assinatura.', 402],
   tamanho_invalido: ['O arquivo está vazio.', 400],
@@ -64,18 +65,19 @@ async function put(c: Caller, body: Record<string, unknown>) {
   if (!Number.isSafeInteger(size)) throw new Refused('Tamanho inválido');
   await rateLimit(c, 'r2_put', 1000, 3600);
   const key = `${c.id}/${id}/comic.${ext}`;
-  // "pessoal": pedido pela cópia de uso pessoal, que guarda as HQs fora do armazenamento dos clientes
-  if (body.pessoal === true && !(await isAdmin(c))) throw denied();
+  // "pessoal" é como a primeira versão da cópia pedia
+  const app: r2.App = body.app === 'copia' || body.pessoal === true ? 'copia' : 'venda';
+  if (!r2.ready(app)) throw new Refused('O envio de HQs ainda não está disponível.', 503, 'sem_armazenamento');
   const { data, error } = await c.sb.rpc('reserve_upload_in', {
-    p_user: c.id, p_comic: id, p_key: key, p_size: size, p_store: body.pessoal === true ? 'pessoal' : r2.storeForApp,
+    p_user: c.id, p_comic: id, p_key: key, p_size: size, p_app: app,
   }).single();
   if (error) throw error;
-  const { result, store } = data as { result: string; store: r2.StoreName };
+  const { result, app: saved } = data as { result: string; app: r2.App };
   if (result !== 'ok') {
     const [msg, status] = REFUSALS[result] || ['Não foi possível enviar.', 400];
     throw new Refused(msg, status, result);
   }
-  return { url: await r2.store(store).signPut(key, size, TYPES[ext]), contentType: TYPES[ext], filePath: key };
+  return { url: await r2.store(saved).signPut(key, size, TYPES[ext]), contentType: TYPES[ext], filePath: key };
 }
 
 // Depois do envio: só vira arquivo da estante se o tamanho no R2 for o reservado
@@ -86,7 +88,7 @@ async function confirm(c: Caller, body: Record<string, unknown>) {
   if (error) throw error;
   if (!up || up.status === 'released') throw new Refused('Envio não encontrado', 404);
   if (up.status === 'stored') return { ok: true, size: up.size_bytes };
-  const size = await r2.store(up.store).sizeOf(up.object_key);
+  const size = await r2.store(up.app).sizeOf(up.object_key);
   if (size === null) throw new Refused('O arquivo não chegou inteiro. Tente enviar de novo.', 409, 'nao_chegou');
   if (size !== up.size_bytes) {
     await release(c, up.object_key);
@@ -101,17 +103,22 @@ async function confirm(c: Caller, body: Record<string, unknown>) {
 async function get(c: Caller, body: Record<string, unknown>) {
   await rateLimit(c, 'r2_get', 3000, 3600);
   const owners = [c.id];
-  // estante compartilhada: só quem está em library_members, e só para ler
-  if (c.email) {
+  const acc = await c.sb.from('accounts').select('app').eq('user_id', c.id).maybeSingle();
+  if (acc.error) throw acc.error;
+  const inCopy = acc.data?.app === 'copia';
+  // conta da cópia: lê a estante do dono se estiver em library_members, e só lê
+  if (inCopy && c.email) {
     const { data } = await c.sb.from('library_members').select('owner_id').ilike('member_email', c.email.replace(/[\\%_]/g, '\\$&'));
     owners.push(...(data || []).map((m) => m.owner_id));
   }
-  const keys = await keysOf(c, body.keys, owners, true); // o catálogo, todas as contas leem
+  // o catálogo é do app à venda: conta da cópia não lê
+  const keys = await keysOf(c, body.keys, owners, !inCopy || await isAdmin(c));
   // só arquivo conferido: um envio não confirmado não serve de depósito
-  const { data, error } = await c.sb.from('uploads').select('object_key, store').eq('status', 'stored').in('object_key', keys);
+  const { data, error } = await c.sb.from('uploads').select('object_key, app').eq('status', 'stored').in('object_key', keys);
   if (error) throw error;
-  const stored = new Map(data.map((u) => [u.object_key, u.store as r2.StoreName]));
+  const stored = new Map(data.map((u) => [u.object_key, u.app as r2.App]));
   if (keys.some((k) => !stored.has(k))) throw new Refused('Este arquivo não está mais na estante.', 404, 'nao_encontrado');
+  if (inCopy && !(await isAdmin(c)) && keys.some((k) => stored.get(k) !== 'copia')) throw denied();
   return { urls: await Promise.all(keys.map((k) => r2.store(stored.get(k)!).signGet(k))) };
 }
 
@@ -135,9 +142,9 @@ async function del(c: Caller, body: Record<string, unknown>) {
 
 // a chave já foi conferida por quem chama
 async function release(c: Caller, key: string) {
-  const { data, error } = await c.sb.from('uploads').update({ status: 'released' }).eq('object_key', key).select('store').maybeSingle();
+  const { data, error } = await c.sb.from('uploads').update({ status: 'released' }).eq('object_key', key).select('app').maybeSingle();
   if (error) throw error;
-  if (data) await r2.store(data.store).remove(key); // todo arquivo tem linha em uploads
+  if (data) await r2.store(data.app).remove(key); // todo arquivo tem linha em uploads
   const cover = await c.sb.storage.from('comics').remove([key.replace(/[^/]+$/, 'cover.jpg')]);
   if (cover.error) throw cover.error;
 }

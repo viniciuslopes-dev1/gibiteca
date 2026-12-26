@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { sb, getConfig, storedSession } from './lib/supabase.js';
-import { claimDevice } from './lib/account.js';
+import { claimDevice, wrongApp } from './lib/account.js';
 import Auth from './components/Auth.jsx';
 import NewPassword from './components/NewPassword.jsx';
 import AccountPage from './components/AccountPage.jsx';
+import WrongApp from './components/WrongApp.jsx';
 import SetupPage from './components/SetupPage.jsx';
 import Library from './components/Library.jsx';
 import Reader from './components/Reader.jsx';
@@ -28,6 +29,9 @@ export default function App() {
   const [configured, setConfigured] = useState(!!getConfig());
   const [session, setSession] = useState(undefined);
   const [recovering, setRecovering] = useState(false);
+  const [refused, setRefused] = useState(null); // id da conta que é do outro app
+  const uid = session?.user.id;
+  useEffect(() => { if (uid) wrongApp(uid).then((no) => setRefused(no ? uid : null)).catch(() => {}); }, [uid]);
 
   useEffect(() => {
     if (!configured) return;
@@ -46,6 +50,8 @@ export default function App() {
   if (session === undefined) return <div className="splash"><div className="spinner" /></div>;
   if (!session) return <Auth notice={linkError} />;
   if (recovering) return <NewPassword email={session.user.email} onDone={() => setRecovering(false)} />;
+
+  if (refused === uid) return <WrongApp email={session.user.email} />;
 
   const readMatch = route.match(/^\/read\/([\w-]+)/);
   if (readMatch) return <Reader key={readMatch[1]} comicId={readMatch[1]} />;
