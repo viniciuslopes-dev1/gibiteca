@@ -5,6 +5,7 @@ import { useReaderSettings } from '../lib/settings.js';
 import { formatBytes } from '../lib/meta.js';
 import { go } from '../App.jsx';
 import { ReaderSettingsBody } from './ReaderSettings.jsx';
+import SecaoLegal from './legal/SecaoLegal.jsx';
 import { IconBack } from './icons.jsx';
 
 export default function SettingsPage({ session }) {
@@ -44,6 +45,7 @@ export default function SettingsPage({ session }) {
           <p className="muted small">E-mail, senha, espaço, seus dados e sair.</p>
           {!getConfig()?.fromEnv && <button className="btn ghost block" onClick={() => { clearConfig(); location.reload(); }}>Trocar projeto Supabase</button>}
         </section>
+        <SecaoLegal />
         <p className="muted small center">HQverso · CBZ, CBR, CB7, CBT e PDF</p>
       </div>
     </div>

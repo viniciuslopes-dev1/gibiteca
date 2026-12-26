@@ -9,6 +9,11 @@ import SetupPage from './components/SetupPage.jsx';
 import Library from './components/Library.jsx';
 import Reader from './components/Reader.jsx';
 import SettingsPage from './components/SettingsPage.jsx';
+import LegalPage, { isLegalRoute } from './components/legal/LegalPage.jsx';
+import SeusDados from './components/legal/SeusDados.jsx';
+import { PortaoDoAceite } from './components/legal/Aceite.jsx';
+import { IS_COPY } from './lib/appId.js';
+import { registrarAcesso } from './lib/legal.js';
 
 function useHashRoute() {
   const [hash, setHash] = useState(location.hash.slice(1) || '/');
@@ -46,13 +51,28 @@ export default function App() {
     return () => data.subscription.unsubscribe();
   }, [configured]);
 
+  useEffect(() => {
+    if (!uid || IS_COPY) return;
+    // o app instalado fica dias aberto em segundo plano: registra também ao voltar e ao reconectar
+    const on = () => { if (document.visibilityState === 'visible') registrarAcesso(); };
+    on();
+    document.addEventListener('visibilitychange', on);
+    addEventListener('online', on);
+    return () => { document.removeEventListener('visibilitychange', on); removeEventListener('online', on); };
+  }, [uid]);
+
+  // textos legais abrem com ou sem conta; a cópia pessoal não tem
+  if (!IS_COPY && isLegalRoute(route)) return <LegalPage route={route} />;
   if (!configured) return <SetupPage onDone={() => setConfigured(true)} />;
   if (session === undefined) return <div className="splash"><div className="spinner" /></div>;
+  if (!IS_COPY && route === '/seus-dados') return <SeusDados key={uid ?? 'visitante'} session={session} />;
   if (!session) return <Auth notice={linkError} />;
   if (recovering) return <NewPassword email={session.user.email} onDone={() => setRecovering(false)} />;
-
   if (refused === uid) return <WrongApp email={session.user.email} />;
+  return <PortaoDoAceite key={uid} userId={uid}><Telas session={session} route={route} /></PortaoDoAceite>;
+}
 
+function Telas({ session, route }) {
   const readMatch = route.match(/^\/read\/([\w-]+)/);
   if (readMatch) return <Reader key={readMatch[1]} comicId={readMatch[1]} />;
   if (route === '/conta') return <AccountPage session={session} />;
