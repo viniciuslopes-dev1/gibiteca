@@ -1,6 +1,6 @@
 # Direitos autorais e denúncias
 
-O HQverso é um leitor de arquivos particulares. Não temos catálogo, não vendemos HQs e os arquivos de um cliente não aparecem para outro. Respeitamos os direitos de autores e editoras e analisamos toda denúncia identificada.
+O HQverso tem duas partes: a estante particular, com arquivos que cada cliente envia e que não aparecem para os outros, e um catálogo de HQs que temos autorização para distribuir ou que estão em domínio público. Respeitamos os direitos de autores e editoras e analisamos toda denúncia identificada.
 
 ## Como denunciar
 
@@ -18,8 +18,8 @@ Denúncias falsas podem gerar responsabilidade para quem as faz.
 
 1. Confirmamos o recebimento.
 2. Analisamos em até 5 dias úteis. Se faltar alguma informação, pedimos.
-3. Se a denúncia proceder, bloqueamos o acesso ao arquivo e avisamos o cliente, com o motivo.
-4. O cliente pode contestar em até 10 dias, com a prova do direito de uso.
+3. Se a denúncia proceder, bloqueamos o acesso ao arquivo ou tiramos a HQ do catálogo. Se o arquivo for de um cliente, avisamos o cliente, com o motivo.
+4. Nesse caso, o cliente pode contestar em até 10 dias, com a prova do direito de uso.
 5. Comunicamos a decisão aos dois lados. Violações repetidas podem encerrar a conta.
 
 ## Conteúdo com crianças e adolescentes

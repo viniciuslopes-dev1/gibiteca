@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { listComics, coverUrls } from '../lib/library.js';
-import { cachedIds } from '../lib/cache.js';
+import { cachedIds, getMisc, setMisc } from '../lib/cache.js';
 import { naturalCompare } from '../lib/natural.js';
 import { byReadingOrder, comicLabel, comicPlace } from '../lib/order.js';
 import { go } from '../App.jsx';
@@ -50,9 +50,16 @@ export default function Library({ route }) {
       const list = await listComics();
       setComics(list);
       setError(null);
+      setMisc('estante', list); // para abrir sem internet
       coverUrls(list).then(setCovers).catch(() => {});
       cachedIds().then((ids) => setOffline(new Set(ids))).catch(() => {});
-    } catch (e) { setError(e.message); setComics((c) => c || []); }
+    } catch (e) {
+      const saved = await getMisc('estante').catch(() => null);
+      setError(navigator.onLine ? e.message : 'sem internet. Só as HQs baixadas abrem.');
+      setComics((c) => c || saved || []);
+      if (saved) coverUrls(saved).then(setCovers).catch(() => {});
+      cachedIds().then((ids) => setOffline(new Set(ids))).catch(() => {});
+    }
   }, []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { sessionStorage.setItem('lib.filter', filter); }, [filter]);

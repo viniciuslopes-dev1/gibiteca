@@ -1,72 +1,165 @@
-// Gera links assinados do Cloudflare R2 para a Gibiteca.
-// As chaves do R2 ficam só aqui (segredos da Edge Function); o navegador recebe
-// apenas links temporários para enviar, baixar ou apagar os arquivos do próprio usuário.
-import { AwsClient } from 'npm:aws4fetch@1.0.20';
-import { createClient } from 'npm:@supabase/supabase-js@2';
+// Envio, leitura e exclusão dos arquivos das HQs no Cloudflare R2.
+// O navegador só recebe links temporários, sempre dentro da pasta de quem pediu.
+import { serve, caller, rateLimit, Refused, type Caller } from '../_shared/http.ts';
+import * as r2 from '../_shared/r2.ts';
+import { sweep } from '../_shared/cleanup.ts';
 
-const cors = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+const TYPES: Record<string, string> = {
+  cbz: 'application/vnd.comicbook+zip', zip: 'application/vnd.comicbook+zip',
+  cbr: 'application/vnd.comicbook-rar', rar: 'application/vnd.comicbook-rar',
+  cb7: 'application/x-cb7', '7z': 'application/x-cb7',
+  cbt: 'application/x-cbt', tar: 'application/x-cbt', pdf: 'application/pdf',
 };
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const KEY = new RegExp(`^(${UUID})/${UUID}/comic\\.(${Object.keys(TYPES).join('|')})$`);
+const ID = new RegExp(`^${UUID}$`);
 
-const ACCOUNT = Deno.env.get('R2_ACCOUNT_ID');
-const KEY_ID = Deno.env.get('R2_ACCESS_KEY_ID');
-const SECRET = Deno.env.get('R2_SECRET_ACCESS_KEY');
-const BUCKET = Deno.env.get('R2_BUCKET') || 'gibiteca';
-const configured = !!(ACCOUNT && KEY_ID && SECRET);
-const r2 = configured ? new AwsClient({ accessKeyId: KEY_ID!, secretAccessKey: SECRET!, service: 's3', region: 'auto' }) : null;
-const objUrl = (key: string) =>
-  `https://${ACCOUNT}.r2.cloudflarestorage.com/${BUCKET}/${key.split('/').map(encodeURIComponent).join('/')}`;
+const REFUSALS: Record<string, [string, number]> = {
+  conta_encerrada: ['Esta conta está sendo encerrada.', 403],
+  sem_assinatura: ['Sua assinatura não está ativa. As HQs que você já tem continuam disponíveis. Para enviar novas, abra Configurações e veja a seção Assinatura.', 402],
+  tamanho_invalido: ['O arquivo está vazio.', 400],
+  arquivo_grande: ['O arquivo passa do tamanho máximo aceito.', 413],
+  ja_enviado: ['Esta HQ já foi enviada.', 409],
+  sem_espaco: ['Não há espaço na sua conta para esta HQ. Exclua alguma da estante. O espaço de uma HQ enviada há pouco volta em até uma hora.', 413],
+  muitos_arquivos: ['Sua estante chegou ao número máximo de HQs.', 413],
+};
 
-async function presign(method: string, key: string, expires: number) {
-  const url = new URL(objUrl(key));
-  url.searchParams.set('X-Amz-Expires', String(expires));
-  const signed = await r2!.sign(new Request(url, { method }), { aws: { signQuery: true } });
-  return signed.url;
+function comicId(v: unknown) {
+  if (typeof v !== 'string' || !ID.test(v)) throw new Refused('HQ inválida');
+  return v;
 }
 
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
-  try {
-    const { action, keys } = await req.json();
-    if (action === 'status') return json({ configured });
-    if (!configured) return json({ error: 'R2 não configurado' }, 503);
+const denied = () => new Refused('Acesso negado', 403, 'acesso_negado');
 
-    const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
-    const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!);
-    const { data: { user }, error } = await sb.auth.getUser(token);
-    if (error || !user) return json({ error: 'Não autenticado' }, 401);
-
-    const list: string[] = Array.isArray(keys) ? keys : [];
-    if (!list.length || list.length > 50) return json({ error: 'Chaves inválidas' }, 400);
-    // escrita: só na própria pasta; leitura: também na estante compartilhada com o usuário
-    const prefixes = [user.id + '/'];
-    if (action === 'get') {
-      const asUser = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
-        global: { headers: { Authorization: 'Bearer ' + token } },
-      });
-      const { data: owner } = await asUser.rpc('library_owner');
-      if (owner && owner !== user.id) prefixes.push(owner + '/');
-    }
-    if (list.some((k) => typeof k !== 'string' || k.includes('..') || !prefixes.some((p) => k.startsWith(p)))) {
-      return json({ error: 'Acesso negado' }, 403);
-    }
-
-    if (action === 'put') {
-      return json({ urls: await Promise.all(list.map((k) => presign('PUT', k, 6 * 3600))) });
-    }
-    if (action === 'get') {
-      return json({ urls: await Promise.all(list.map((k) => presign('GET', k, 3600))) });
-    }
-    if (action === 'delete') {
-      await Promise.all(list.map((k) => r2!.fetch(objUrl(k), { method: 'DELETE' })));
-      return json({ ok: true });
-    }
-    return json({ error: 'Ação inválida' }, 400);
-  } catch (e) {
-    return json({ error: String((e as Error)?.message || e) }, 500);
+// Chaves pedidas pelo app: cada uma tem de ser de quem pediu, de uma estante liberada para
+// quem pediu ou, se "catalog" permitir, de uma HQ do catálogo
+async function keysOf(c: Caller, v: unknown, owners: string[], catalog: boolean) {
+  if (!Array.isArray(v) || !v.length || v.length > 50) throw new Refused('Chaves inválidas');
+  const others = v.filter((k) => {
+    const m = typeof k === 'string' ? k.match(KEY) : null;
+    if (!m) throw denied();
+    return !owners.includes(m[1]);
+  });
+  if (others.length) {
+    if (!catalog) throw denied();
+    const { data, error } = await c.sb.from('comics').select('file_path').eq('in_catalog', true).in('file_path', others);
+    if (error) throw error;
+    const found = new Set(data.map((r) => r.file_path));
+    if (others.some((k) => !found.has(k))) throw denied();
   }
+  return [...new Set(v as string[])];
+}
+
+async function isAdmin(c: Caller) {
+  const { data, error } = await c.sb.from('admins').select('user_id').eq('user_id', c.id).maybeSingle();
+  if (error) throw error;
+  return !!data;
+}
+
+async function put(c: Caller, body: Record<string, unknown>) {
+  const id = comicId(body.comicId);
+  const ext = String(body.ext || '').toLowerCase();
+  if (!Object.hasOwn(TYPES, ext)) throw new Refused('Formato não suportado');
+  const size = Number(body.size);
+  if (!Number.isSafeInteger(size)) throw new Refused('Tamanho inválido');
+  await rateLimit(c, 'r2_put', 1000, 3600);
+  const key = `${c.id}/${id}/comic.${ext}`;
+  const { data, error } = await c.sb.rpc('reserve_upload', { p_user: c.id, p_comic: id, p_key: key, p_size: size });
+  if (error) throw error;
+  if (data !== 'ok') {
+    const [msg, status] = REFUSALS[data] || ['Não foi possível enviar.', 400];
+    throw new Refused(msg, status, data);
+  }
+  return { url: await r2.signPut(key, size, TYPES[ext]), contentType: TYPES[ext], filePath: key };
+}
+
+// Depois do envio: só vira arquivo da estante se o tamanho no R2 for o reservado
+async function confirm(c: Caller, body: Record<string, unknown>) {
+  const id = comicId(body.comicId);
+  const row = { user_id: c.id, comic_id: id };
+  const { data: up, error } = await c.sb.from('uploads').select('*').match(row).maybeSingle();
+  if (error) throw error;
+  if (!up || up.status === 'released') throw new Refused('Envio não encontrado', 404);
+  if (up.status === 'stored') return { ok: true, size: up.size_bytes };
+  const size = await r2.sizeOf(up.object_key);
+  if (size === null) throw new Refused('O arquivo não chegou inteiro. Tente enviar de novo.', 409, 'nao_chegou');
+  if (size !== up.size_bytes) {
+    await release(c, up.object_key);
+    throw new Refused('O arquivo recebido não confere com o enviado.', 409, 'nao_confere');
+  }
+  const done = await c.sb.from('uploads').update({ status: 'stored' }).match({ ...row, status: 'reserved' }).select('comic_id');
+  if (done.error) throw done.error;
+  if (!done.data.length) throw new Refused('Envio não encontrado', 404);
+  return { ok: true, size };
+}
+
+async function get(c: Caller, body: Record<string, unknown>) {
+  await rateLimit(c, 'r2_get', 3000, 3600);
+  const owners = [c.id];
+  // estante compartilhada: só quem está em library_members, e só para ler
+  if (c.email) {
+    const { data } = await c.sb.from('library_members').select('owner_id').ilike('member_email', c.email.replace(/[\\%_]/g, '\\$&'));
+    owners.push(...(data || []).map((m) => m.owner_id));
+  }
+  const keys = await keysOf(c, body.keys, owners, true); // o catálogo, todas as contas leem
+  // só arquivo conferido: um envio não confirmado não serve de depósito
+  const { data, error } = await c.sb.from('uploads').select('object_key').eq('status', 'stored').in('object_key', keys);
+  if (error) throw error;
+  const stored = new Set(data.map((u) => u.object_key));
+  if (keys.some((k) => !stored.has(k))) throw new Refused('Este arquivo não está mais na estante.', 404, 'nao_encontrado');
+  return { urls: await Promise.all(keys.map(r2.signGet)) };
+}
+
+// Tira a HQ da estante e apaga o arquivo e a capa. A linha em uploads fica como "released" até
+// a faxina: se algo falhar no meio, ou um envio antigo chegar depois, ela apaga de novo.
+async function del(c: Caller, body: Record<string, unknown>) {
+  const adm = await isAdmin(c);
+  const keys = await keysOf(c, body.keys, [c.id], adm);
+  if (!adm) {
+    const { count, error } = await c.sb.from('comics').select('id', { count: 'exact', head: true }).eq('in_catalog', true).in('file_path', keys);
+    if (error) throw error;
+    if (count) throw denied();
+  }
+  for (const key of keys) {
+    const row = await c.sb.from('comics').delete().eq('file_path', key);
+    if (row.error) throw row.error;
+    await release(c, key);
+  }
+  return { ok: true };
+}
+
+// a chave já foi conferida por quem chama
+async function release(c: Caller, key: string) {
+  const { error } = await c.sb.from('uploads').update({ status: 'released' }).eq('object_key', key);
+  if (error) throw error;
+  await r2.remove(key);
+  const cover = await c.sb.storage.from('comics').remove([key.replace(/[^/]+$/, 'cover.jpg')]);
+  if (cover.error) throw cover.error;
+}
+
+// Desiste de um envio que falhou. Se a HQ chegou a entrar na estante (a resposta se perdeu no
+// caminho), nada é apagado.
+async function cancel(c: Caller, body: Record<string, unknown>) {
+  const id = comicId(body.comicId);
+  const comic = await c.sb.from('comics').select('id').match({ user_id: c.id, id }).maybeSingle();
+  if (comic.error) throw comic.error;
+  if (comic.data) return { ok: true, kept: true };
+  const { data: up, error } = await c.sb.from('uploads').select('object_key').match({ user_id: c.id, comic_id: id }).maybeSingle();
+  if (error) throw error;
+  if (up) await release(c, up.object_key);
+  return { ok: true, kept: false };
+}
+
+const actions: Record<string, (c: Caller, body: Record<string, unknown>) => Promise<unknown>> = { put, confirm, cancel, get, delete: del };
+
+serve('r2', async (body, req) => {
+  if (body.action === 'status') return { configured: r2.configured }; // usado por versões antigas do app
+  if (!r2.configured) throw new Refused('O armazenamento está fora do ar. Tente mais tarde.', 503);
+  const run = typeof body.action === 'string' && Object.hasOwn(actions, body.action) ? actions[body.action] : null;
+  if (!run) throw new Refused('Ação inválida');
+  const c = await caller(req);
+  const out = await run(c, body);
+  // @ts-ignore EdgeRuntime existe no Supabase
+  if (body.action === 'put') globalThis.EdgeRuntime?.waitUntil(sweep(c.sb).catch((e) => console.error('sweep', e)));
+  return out;
 });

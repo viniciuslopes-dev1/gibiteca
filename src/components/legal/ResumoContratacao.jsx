@@ -9,10 +9,10 @@ export default function ResumoContratacao({ preco }) {
       <h3>Resumo da assinatura</h3>
       <ul>
         <li><strong>{preco} por mês</strong>, com renovação automática até você cancelar.</li>
-        <li>Cancele quando quiser, no app e sem multa. <strong>Depois do fim do período pago, você não envia HQs novas</strong>, mas continua lendo e baixando as que já estão na estante.</li>
+        <li>Cancele quando quiser, no app e sem multa. <strong>Depois do fim do período pago, você não envia HQs novas</strong>, mas continua lendo e baixando as que você enviou.</li>
         <li><strong>Se um pagamento falhar, você tem 7 dias para pagar.</strong> Depois disso, o envio de HQs novas fica bloqueado até a situação ser resolvida.</li>
         <li>Você tem 7 dias para se arrepender e receber 100% de volta, mesmo que já tenha usado.</li>
-        <li>O HQverso é um leitor: as HQs não estão incluídas, você usa os seus arquivos.</li>
+        <li>Você lê os seus próprios arquivos e as HQs do catálogo do HQverso, que pode mudar com o tempo.</li>
       </ul>
       <p><Texto>{'Fornecedor: {{nome}}, {{documento}}. {{endereco}}. Contato: {{email}}. Pagamento processado por {{pagamento}}.'}</Texto></p>
       <p>Leia os <a href="#/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="#/privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</p>

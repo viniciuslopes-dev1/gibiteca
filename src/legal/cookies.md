@@ -7,6 +7,7 @@ O HQverso usa só o que é **necessário** para funcionar. Não usamos cookies d
 | O que é | Para que serve | Até quando |
 |---|---|---|
 | Sessão de login (gibiteca.auth) | Manter você conectado | Até sair da conta |
+| Dono do aparelho (gibiteca.uid) | Guardar o código da conta e apagar as HQs do aparelho se outra pessoa entrar | Até sair da conta |
 | Preferências de leitura (gibiteca.reader) | Modo de leitura, brilho, zoom e outras escolhas | Até limpar os dados do navegador |
 | Ordem e filtro da estante (lib.sort e lib.filter) | Lembrar como você organiza a estante | A ordem, até limpar os dados; o filtro, até fechar o app |
 | Endereços das capas (gibiteca.covers) | Mostrar as capas mais rápido | Os endereços valem 7 dias. Removidos ao sair da conta |

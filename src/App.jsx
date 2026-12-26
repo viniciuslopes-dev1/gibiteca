@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
-import { sb, getConfig } from './lib/supabase.js';
+import { sb, getConfig, storedSession } from './lib/supabase.js';
+import { claimDevice } from './lib/account.js';
 import Auth from './components/Auth.jsx';
+import NewPassword from './components/NewPassword.jsx';
+import AccountPage from './components/AccountPage.jsx';
 import SetupPage from './components/SetupPage.jsx';
 import Library from './components/Library.jsx';
 import Reader from './components/Reader.jsx';
@@ -21,16 +24,25 @@ function useHashRoute() {
 }
 export const go = (path) => { location.hash = path; };
 
+// Link de e-mail vencido ou já usado: o Supabase volta com o erro no endereço
+const linkError = /[#&]error_code=/.test(location.hash) ? 'Este link venceu ou já foi usado. Entre com sua senha ou peça um código novo.' : null;
+
 export default function App() {
   const route = useHashRoute();
   const [configured, setConfigured] = useState(!!getConfig());
   const [session, setSession] = useState(undefined);
+  const [recovering, setRecovering] = useState(false);
 
   useEffect(() => {
     if (!configured) return;
     const client = sb();
-    client.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = client.auth.onAuthStateChange((_e, s) => setSession(s));
+    // o primeiro evento (INITIAL_SESSION) traz a sessão guardada
+    const { data } = client.auth.onAuthStateChange((event, fresh) => {
+      const s = fresh || (event === 'INITIAL_SESSION' ? storedSession() : null); // abrir offline
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true);
+      // antes de mostrar a estante, tira do aparelho o que for de outra conta
+      if (s) claimDevice(s.user.id).finally(() => setSession(s)); else { setRecovering(false); setSession(null); }
+    });
     return () => data.subscription.unsubscribe();
   }, [configured]);
 
@@ -50,13 +62,15 @@ export default function App() {
   if (!configured) return <SetupPage onDone={() => setConfigured(true)} />;
   if (session === undefined) return <div className="splash"><div className="spinner" /></div>;
   if (route === '/seus-dados') return <SeusDados key={userId ?? 'visitante'} session={session} />;
-  if (!session) return <Auth />;
+  if (!session) return <Auth notice={linkError} />;
+  if (recovering) return <NewPassword email={session.user.email} onDone={() => setRecovering(false)} />;
   return <PortaoDoAceite key={userId} userId={userId}><Telas session={session} route={route} /></PortaoDoAceite>;
 }
 
 function Telas({ session, route }) {
   const readMatch = route.match(/^\/read\/([\w-]+)/);
   if (readMatch) return <Reader key={readMatch[1]} comicId={readMatch[1]} />;
+  if (route === '/conta') return <AccountPage session={session} />;
   if (route.startsWith('/settings')) return <SettingsPage session={session} />;
   return <Library session={session} route={route} />;
 }

@@ -10,6 +10,8 @@ export const removeCachedFile = (id) => del(id, files);
 export const cachedIds = () => keys(files);
 export const clearFileCache = () => clear(files);
 
+export const clearAllCaches = () => Promise.all([clear(files), clear(misc)]);
+
 export const getMisc = (k) => get(k, misc);
 export const setMisc = (k, v) => set(k, v, misc).catch(() => {});
 

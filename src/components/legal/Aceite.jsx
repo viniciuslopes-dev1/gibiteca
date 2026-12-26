@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { sb } from '../../lib/supabase.js';
+import { signOut } from '../../lib/account.js';
 import { EM_VIGOR } from '../../legal/empresa.js';
 import { aceitarTermos, situacaoDoAceite } from '../../lib/legal.js';
 import './legal.css';
@@ -56,7 +56,7 @@ export function PortaoDoAceite({ userId, children }) {
         {err && <p className="err" role="alert">{err}</p>}
         <p className="muted small">Não concorda? Você pode pedir a cópia ou a exclusão dos seus dados em <a href="#/seus-dados">Seus dados</a>.</p>
         {antiga && <button className="btn block" type="button" onClick={() => setOk(true)}>Agora não</button>}
-        <button className="btn ghost block" type="button" onClick={() => sb().auth.signOut()}>Sair</button>
+        <button className="btn ghost block" type="button" onClick={() => signOut()}>Sair</button>
       </div>
     </div>
   );

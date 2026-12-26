@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { getComic, updateComic, downloadComic, listComics } from '../lib/library.js';
+import { getComic, updateComic, downloadComic, listComics, canEdit } from '../lib/library.js';
 import { getCachedFile, getMisc, setMisc } from '../lib/cache.js';
 import { openBook } from '../lib/formats.js';
 import { getBubbles } from '../lib/bubbles.js';
@@ -34,6 +34,8 @@ export default function Reader({ comicId }) {
   const [panel, setPanel] = useState(null); // 'settings' | null
   const [end, setEnd] = useState(false); // tela de fim
   const [editing, setEditing] = useState(false);
+  const [editable, setEditable] = useState(false); // ajustar balões: só quem pode mudar a HQ
+  useEffect(() => { if (comic) canEdit(comic).then(setEditable); }, [comic]);
   const [showGuide, setShowGuide] = useState(false); // guia das áreas de toque
 
   const rtl = (comic?.reading_dir || settings.direction) === 'rtl';
@@ -611,7 +613,7 @@ export default function Reader({ comicId }) {
           <strong>{title}</strong>
           {place && <small>{place}</small>}
         </div>
-        {bubbleOn && <button className="icon-btn" onClick={() => setEditing(true)} aria-label="Editar balões"><IconEdit /></button>}
+        {bubbleOn && editable && <button className="icon-btn" onClick={() => setEditing(true)} aria-label="Editar balões"><IconEdit /></button>}
         <button className={'icon-btn' + (panelOn ? ' active' : '')} onClick={() => setSettings({ panelMode: !panelOn, bubbleMode: false })} aria-label="Ler quadro a quadro" aria-pressed={panelOn}><IconPanels /></button>
         <button className={'icon-btn' + (bubbleOn ? ' active' : '')} onClick={() => setSettings({ bubbleMode: !bubbleOn, panelMode: false })} aria-label="Modo balão a balão" aria-pressed={bubbleOn}><IconBubble /></button>
         <button className="icon-btn" onClick={() => setPanel('settings')} aria-label="Ajustes de leitura"><IconSliders /></button>

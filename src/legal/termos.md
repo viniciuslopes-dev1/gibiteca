@@ -4,7 +4,7 @@ Estes termos são o contrato entre você e {{nome}}, {{documento}}, com endereç
 
 ## Em resumo
 
-- O HQverso é um leitor. **Não vendemos nem fornecemos HQs**: você usa os seus próprios arquivos.
+- O HQverso é um leitor: você lê os seus próprios arquivos e as HQs do nosso catálogo. **A assinatura não vende HQs**, só dá acesso para ler no app.
 - Você só pode enviar arquivos que tem o direito de usar.
 - A mensalidade renova sozinha e você cancela quando quiser, dentro do app e sem multa.
 - Você tem 7 dias para se arrepender e receber tudo de volta.
@@ -13,7 +13,9 @@ Estes termos são o contrato entre você e {{nome}}, {{documento}}, com endereç
 
 O HQverso guarda e abre arquivos de quadrinhos que você envia (CBZ, CBR, CB7, CBT e PDF), organiza a estante, salva seu progresso e oferece modos de leitura, como balão a balão e quadro a quadro. O app funciona no navegador do celular, tablet ou computador, e alguns recursos dependem do modelo do aparelho.
 
-A detecção de balões e quadros é automática e pode errar. Marcas, personagens e capas que aparecem na sua estante pertencem aos seus donos. O HQverso não tem ligação com as editoras.
+Também oferecemos um catálogo de HQs para ler no app, formado por obras que temos autorização para distribuir ou que estão em domínio público. O catálogo é só para leitura pessoal: não copie, não extraia os arquivos e não os repasse. Ele pode mudar, com entrada e saída de títulos, e o acesso a ele pode depender de assinatura ativa.
+
+A detecção de balões e quadros é automática e pode errar. Marcas, personagens e capas pertencem aos seus donos. Aparecer no app não significa parceria com a editora ou o autor, salvo quando informado.
 
 ## 2. Sua conta
 
@@ -38,7 +40,7 @@ Mantenha uma cópia dos seus arquivos. O HQverso não substitui o seu backup.
 
 ## 5. Direitos autorais e denúncias
 
-Não fazemos uma análise prévia do que cada pessoa envia. Quem é titular de direitos, ou o representa, pode denunciar pela página [Direitos autorais](#/direitos-autorais).
+Escolhemos as HQs do catálogo, mas não fazemos uma análise prévia do que cada pessoa envia para a própria estante. Quem é titular de direitos, ou o representa, pode denunciar pela página [Direitos autorais](#/direitos-autorais).
 
 Quando a denúncia tem as informações necessárias, analisamos, podemos bloquear o arquivo e avisamos o cliente, que pode contestar. Contas com violações repetidas podem ser encerradas.
 
@@ -59,7 +61,7 @@ Confirmamos o pedido na hora, encerramos a assinatura e devolvemos **100% do val
 ## 8. Cancelamento e fim da conta
 
 - Você cancela quando quiser, no próprio app, sem multa e sem precisar falar com ninguém. A renovação para, e a assinatura continua valendo até o fim do período já pago.
-- Depois do fim da assinatura, você não envia HQs novas, mas continua podendo ler e baixar as que já estão na estante. Se um dia precisarmos apagar arquivos de contas sem assinatura, avisaremos pelo menos 30 dias antes.
+- Depois do fim da assinatura, você não envia HQs novas, mas continua podendo ler e baixar as que você enviou. Se um dia precisarmos apagar arquivos de contas sem assinatura, avisaremos pelo menos 30 dias antes.
 - Cancelar a assinatura não apaga a conta. Ao excluir a conta, a assinatura também é cancelada, sem novas cobranças, e apagamos seus arquivos e dados, exceto os que a lei exige ou permite guardar, listados na [Política de Privacidade](#/privacidade). Baixe seus arquivos antes. A exclusão não tira seu direito a devoluções.
 - Podemos suspender ou encerrar uma conta que descumpra estes termos. Salvo em casos graves ou por ordem de autoridade, avisamos antes, explicamos o motivo e damos chance de resposta. Se encerrarmos a conta, a cobrança para e devolvemos o valor proporcional ao período não usado, sem prejuízo da cobrança de danos comprovados. Você terá 30 dias para baixar os arquivos que não fizerem parte da infração, salvo proibição da lei ou de autoridade.
 

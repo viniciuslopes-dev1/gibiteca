@@ -4,7 +4,8 @@
 // a partir daí o app pede o aceite a quem entra. Os testes impedem ligar com dado faltando.
 // Antes de ligar, confira também que já está no ar o que os textos prometem: migração da LGPD, excluir conta
 // (apaga arquivos no R2 e capas, e cancela a assinatura), baixar dados, limpeza do aparelho ao sair,
-// cancelamento e arrependimento no app, e nenhuma estante compartilhada entre clientes.
+// cancelamento e arrependimento no app. O catálogo só pode ter HQs com licença ou em domínio público
+// (public.catalog_unlicensed() precisa devolver 0), porque os Termos afirmam isso.
 export const EM_VIGOR = false;
 
 // Versão = data do texto. Mudou o texto de forma relevante? Mude a data: todos aceitam de novo.

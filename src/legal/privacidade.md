@@ -38,7 +38,7 @@ Não pedimos dados sensíveis, como saúde, religião ou opinião política. Tam
 
 ## 3. O conteúdo dos seus arquivos
 
-Os arquivos enviados ficam ligados à sua conta e não aparecem para outros clientes. Só acessamos um arquivo em três situações: quando você pede ajuda e autoriza, quando recebemos uma denúncia que identifica o conteúdo, ou quando a lei ou uma ordem de autoridade obriga.
+Os arquivos que você envia ficam ligados à sua conta e não aparecem para outros clientes. Só acessamos um arquivo em três situações: quando você pede ajuda e autoriza, quando recebemos uma denúncia que identifica o conteúdo, ou quando a lei ou uma ordem de autoridade obriga.
 
 ## 4. Com quem compartilhamos
 
