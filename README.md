@@ -88,7 +88,7 @@ Em Configurações → Abrir administração, só para quem está em `admins`. Q
   -- depois de criar a conta e confirmar o e-mail:
   insert into public.admins (user_id) select id from auth.users where email = lower('voce@exemplo.com') and email_confirmed_at is not null;
   ```
-- **Publicar:** a migração `20261226200000_admin.sql` precisa das de contas, mensalidade, catálogo, LGPD e segurança já aplicadas. Depois dela, as funções `r2`, `conta` e `admin`, e por fim o app. O teste `admin.test.js` também precisa de todas elas na pasta `supabase/migrations`.
+- **Publicar:** a migração `20261226200000_admin.sql` precisa das de contas, mensalidade, catálogo e LGPD já aplicadas. Depois dela, as funções `r2`, `conta` e `admin`, e por fim o app. O teste `admin.test.js` também precisa de todas elas na pasta `supabase/migrations`.
 
 ## Cloudflare R2
 
