@@ -164,7 +164,8 @@ test('catálogo: todas as contas leem, só administrador altera', async () => {
   for (const p of [{ in_catalog: true }, { license: 'propria' }, { license_note: 'x' }]) assert.ok((await A.c.from('comics').update(p).eq('id', hqA.id)).error, JSON.stringify(p));
   assert.ok((await A.c.from('admins').insert({ user_id: A.id })).error);
   assert.ok((await A.c.rpc('catalog_unlicensed')).error);
-  assert.deepEqual(ok(await client().from('comics').select('id')), []);
+  const visita = await client().from('comics').select('id'); // vazio ou proibido, conforme as permissões do visitante
+  assert.ok(visita.error ? visita.error.code === '42501' : visita.data.length === 0);
   // outro administrador edita e apaga HQ do catálogo que não enviou
   const nova = await upload(A, 30);
   ok(await admin.from('comics').update({ in_catalog: true, license: 'propria' }).eq('id', nova.id));
