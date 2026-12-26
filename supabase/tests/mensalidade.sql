@@ -13,8 +13,8 @@ alter default privileges in schema public grant all on tables to anon, authentic
 create table accounts (user_id uuid primary key references auth.users (id) on delete cascade, app text not null default 'venda');
 create table admins (user_id uuid primary key references auth.users (id) on delete cascade);
 
-\ir ../migrations/20261226180000_mensalidade.sql
-\ir ../migrations/20261226180000_mensalidade.sql
+\ir ../migrations/20261226181000_mensalidade.sql
+\ir ../migrations/20261226181000_mensalidade.sql
 
 insert into auth.users values ('00000000-0000-0000-0000-00000000000a'), ('00000000-0000-0000-0000-00000000000b'), ('00000000-0000-0000-0000-00000000000c');
 insert into auth.users values ('00000000-0000-0000-0000-00000000000d'), ('00000000-0000-0000-0000-00000000000e');

@@ -4,7 +4,7 @@ A cobrança passa pelo Asaas (cartão e Pix, com Pix Automático quando a conta 
 
 | Peça | Onde |
 |---|---|
-| Tabelas, bloqueio e `my_billing()` | `supabase/migrations/20261226180000_mensalidade.sql` |
+| Tabelas, bloqueio e `my_billing()` | `supabase/migrations/20261226181000_mensalidade.sql` |
 | Regras (assinar, cancelar, reembolsar, atraso) | `supabase/functions/_shared/billing.js` |
 | Ações do cliente | Edge Function `assinatura` |
 | Avisos do Asaas | Edge Function `asaas-webhook` (publicar com `verify_jwt = false`) |
