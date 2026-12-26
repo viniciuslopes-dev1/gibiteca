@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>HQverso: suas HQs em um só lugar</title>
 <meta name="description" content="O leitor feito pra quem é viciado em HQ. Toque no balão e ele vem até você. No celular, no tablet e no PC.">
-<meta name="theme-color" content="#ffd23f">
+<meta name="theme-color" content="#140e28">
 <meta property="og:title" content="HQverso: suas HQs em um só lugar">
 <meta property="og:description" content="Feito pra quem é viciado em HQ. Entre na lista e leia primeiro.">
 <meta property="og:type" content="website">
@@ -17,18 +17,20 @@
 </head>
 <body>
 <a class="pular" href="#lista">Ir para a lista de espera</a>
+<div class="topo">
+  <a class="marca" href="#inicio"><img src="./src/logo-claro.svg" alt="HQverso" width="150" height="39"></a>
+  <a class="entrar" href="#lista">Quero entrar</a>
+</div>
 
-<header class="abre">
-  <div class="topo">
-    <img class="logo" src="./src/logo-escuro.svg" alt="HQverso" width="150" height="39">
-  </div>
+<header class="abre" id="inicio">
+  <img class="mural" src="./src/arte/mural.webp" alt="" width="1400" height="1384">
   <div class="chamada">
     <h1>Suas HQs em um só lugar</h1>
     <p>Feito pra quem é viciado em HQ. No celular, no tablet e no PC.</p>
     <a class="balao" href="#lista">Quero entrar</a>
   </div>
   <div class="gibi" id="gibi">
-    <img class="reserva" src="./src/arte/cangaco.webp" alt="Capa da HQ Cangaço Elétrico: uma cangaceira de óculos escuros salta de moto com um facão na mão" width="640" height="960" fetchpriority="high">
+    <img class="reserva" src="./src/arte/capa.webp" alt="Capa de Planeta Hulk número 1" width="900" height="1384" fetchpriority="high">
     <canvas aria-hidden="true"></canvas>
     <div class="folhear">
       <button type="button" data-gibi="voltar" aria-label="Página anterior" aria-disabled="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
@@ -41,35 +43,43 @@
 <main>
 <section class="toque">
   <div class="texto">
-    <h2>Toque na página</h2>
+    <h2>Toque e o balão vem até você</h2>
     <p>Letra de HQ some na tela do celular. No HQverso, cada toque traz o próximo balão pra perto, na ordem da história.</p>
     <div class="controles">
-      <button type="button" class="balao claro" id="proximo">Próximo balão</button>
+      <button type="button" class="balao" id="proximo">Próximo balão</button>
       <button type="button" class="simples" id="recomecar" hidden>Ler de novo</button>
     </div>
   </div>
-  <div class="pagina" id="pagina">
-    <img src="./src/arte/p2-arte.webp" alt="Página de HQ com cinco quadros: a cangaceira para num posto no meio do sertão e reclama da letra pequena com um robô de chapéu de palha" width="1024" height="1536" loading="lazy">
-    <svg viewBox="0 0 1024 1536" role="img" aria-label="Balões da página"></svg>
+  <div class="celular">
+    <div class="pagina" id="pagina">
+      <img src="./src/arte/pagina.webp" alt="Página de Planeta Hulk: o Capitão América grita na arena com um tiranossauro vermelho atrás dele" width="1200" height="1845" loading="lazy">
+      <div class="veu"></div>
+    </div>
   </div>
   <p class="so-leitor" id="lido" aria-live="polite"></p>
 </section>
 
 <section class="estante">
   <div class="texto">
-    <h2>Cate a próxima na caixa</h2>
-    <p>Arraste pra passar as HQs. Toque pra ver o verso.</p>
+    <h2>Escolha a próxima</h2>
+    <p>Arraste pra passar as HQs. Toque pra puxar uma da caixa.</p>
   </div>
   <div class="caixa" id="caixa">
     <canvas aria-hidden="true"></canvas>
     <div class="etiqueta">
       <button type="button" data-caixa="voltar" aria-label="HQ anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
-      <button type="button" class="nome" data-caixa="virar" aria-pressed="false">Cangaço Elétrico</button>
+      <button type="button" class="nome" data-caixa="puxar" aria-pressed="false">X-Men '92</button>
       <button type="button" data-caixa="avancar" aria-label="Próxima HQ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
     </div>
   </div>
-  <p class="so-leitor" id="verso" aria-live="polite"></p>
-  <p class="nota">Você coloca as suas HQs, e o HQverso arruma tudo por série, com capa. Estas oito a gente inventou pra página.</p>
+</section>
+
+<section class="saga">
+  <div class="texto">
+    <h2>A saga inteira, fase por fase</h2>
+    <p>Você vê o que já leu, o que falta e qual vem depois. Um toque e continua.</p>
+  </div>
+  <div class="celular corte"><img src="./src/arte/app-saga.webp" alt="Tela do HQverso com a coleção Guerras Secretas dividida em fases: 165 HQs lidas, 161 faltando" width="640" height="1385" loading="lazy"></div>
 </section>
 
 <section class="telas">
@@ -78,16 +88,15 @@
     <p>O HQverso guarda a página em que você parou. Abriu em outro aparelho, a história está lá te esperando.</p>
   </div>
   <div class="aparelhos">
-    <img class="pc" src="./src/arte/app-pc.webp" alt="Estante do HQverso no computador, com a HQ Cangaço Elétrico em 42%" width="1600" height="1000" loading="lazy">
-    <img class="cel" src="./src/arte/app-cel.webp" alt="A mesma estante no celular, na mesma página" width="620" height="1341" loading="lazy">
+    <img class="pc" src="./src/arte/app-pc.webp" alt="Estante do HQverso no computador, com Planeta Hulk na página 11" width="1800" height="1125" loading="lazy">
+    <img class="cel" src="./src/arte/app-cel.webp" alt="A mesma estante no celular, na mesma página" width="640" height="1385" loading="lazy">
   </div>
 </section>
 
 <section class="lista" id="lista">
   <div class="cupom" id="cupom">
-    <svg class="tesoura" viewBox="0 0 48 32" aria-hidden="true"><path d="M46 5 17 18.500M46 27 17 13.500"/><circle cx="10" cy="8" r="6"/><circle cx="10" cy="24" r="6"/></svg>
-    <h2>Vale uma vaga no HQverso</h2>
-    <p>A gente está abrindo aos poucos. Deixe seu e-mail e entre antes de todo mundo.</p>
+    <h2>Entre antes de todo mundo</h2>
+    <p>A gente está abrindo aos poucos. Deixe seu e-mail e receba o convite primeiro.</p>
     <form id="formulario" novalidate>
       <label for="email">Seu e-mail</label>
       <input id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254" required aria-describedby="aviso">
@@ -98,7 +107,7 @@
   </div>
   <div class="perguntas">
     <h2>Antes que você pergunte</h2>
-    <details><summary>Já vem com HQ?</summary><p>Não. O HQverso é o leitor: você coloca as HQs que já tem em arquivo e lê tudo num lugar só.</p></details>
+    <details><summary>Já vem com HQ?</summary><p>Não. O HQverso é o leitor: você coloca as HQs que já tem em arquivo e lê tudo num lugar só. As que aparecem aqui são da nossa estante.</p></details>
     <details><summary>Preciso baixar na loja?</summary><p>Não. Você abre pelo navegador e coloca o ícone na tela do celular, igual a um app.</p></details>
     <details><summary>Funciona sem internet?</summary><p>Funciona. A HQ que você já abriu fica guardada no aparelho.</p></details>
     <details><summary>Quanto vai custar?</summary><p>Ainda não fechamos o preço. Quem está na lista fica sabendo primeiro.</p></details>

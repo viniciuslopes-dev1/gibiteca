@@ -1,11 +1,11 @@
 import { Group, Mesh, PlaneGeometry, ShaderMaterial, FrontSide, BackSide } from 'three';
 import { criarPalco, arrastar, mola, limitar, mistura } from './palco.js';
-import capa from './arte/cangaco.webp';
+import capa from './arte/capa.webp';
 import p1 from './arte/p1.webp';
 import p2 from './arte/p2.webp';
 import p3 from './arte/p3.webp';
 import p4 from './arte/p4.webp';
-import contracapa from './arte/contracapa.webp';
+import p5 from './arte/p5.webp';
 
 // Papel que dobra: cada folha é um arco. A ponta vai na frente e a lombada vem atrás,
 // então o ângulo cresce ao longo da folha e a posição é a integral desse ângulo.
@@ -36,7 +36,7 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-const FACES = [[capa, p1], [p2, p3], [p4, contracapa]];
+const FACES = [[capa, p1], [p2, p3], [p4, p5]];
 const N = FACES.length;
 
 export function montarGibi(canvas, { aoVirar, aoPerder }) {
@@ -87,7 +87,7 @@ export function montarGibi(canvas, { aoVirar, aoPerder }) {
     camera.updateMatrixWorld();
   }
 
-  const geo = new PlaneGeometry(1, 1.5, 40, 12);
+  const geo = new PlaneGeometry(1, 1.5375, 40, 12);
   FACES.forEach((par, i) => {
     const u = { t: { value: 0 }, z: { value: 0 }, dobra: { value: 1 } };
     const face = (url, lado) => {

@@ -1,38 +1,42 @@
 import './estilo.css';
-import { PAGINAS, desenharBalao } from './baloes.js';
-import { HQS } from './hqs.js';
+import PAGINA from './baloes.json';
+import HQS from './hqs.json';
+
+const recortes = import.meta.glob('./arte/balao*.webp', { eager: true, import: 'default', query: '?url' });
+const limitar = (v, a, b) => Math.min(b, Math.max(a, v));
 
 const $ = (s) => document.querySelector(s);
 
 /* Balão a balão */
 {
-  const pagina = $('#pagina'), svg = pagina.querySelector('svg'), lido = $('#lido');
-  const baloes = PAGINAS.p2;
-  svg.innerHTML = `<rect class="veu" width="1024" height="1536"/>${baloes.map((b) => `<g class="b">${desenharBalao(b)}</g>`).join('')}`;
-  const gs = [...svg.querySelectorAll('.b')];
-  const falas = baloes.map((b, i) => (b.tipo === 'fala' ? i : -1)).filter((i) => i >= 0);
-  pagina.insertAdjacentHTML('beforeend', '<svg class="mao" viewBox="0 0 60 72" style="position:absolute;height:auto;inset:auto;left:47%;top:9%;width:58px" aria-hidden="true"><path d="M20 38V11a7 7 0 0 1 14 0v18l15 4c5 1 7 4 6 9l-3 16c-1 6-5 10-11 10H31c-4 0-7-2-9-5L8 45c-4-7 5-12 9-7z" fill="#fff" stroke="#0b0b10" stroke-width="5" stroke-linejoin="round"/></svg>');
+  const pagina = $('#pagina'), lido = $('#lido'), { w: W, h: H, baloes } = PAGINA;
+  const els = baloes.map((b, i) => {
+    const im = new Image();
+    im.className = 'b'; im.alt = ''; im.loading = 'lazy'; im.src = recortes[`./arte/balao${i + 1}.webp`];
+    im.style.cssText = `left:${(b.x / W) * 100}%;top:${(b.y / H) * 100}%;width:${(b.w / W) * 100}%`;
+    pagina.append(im);
+    return im;
+  });
   let passo = -1;
   const mostrar = (n) => {
     const focado = document.activeElement?.closest('.controles');
     passo = n; pagina.classList.add('mexeu');
-    const vivo = n >= 0 && n < falas.length;
+    const vivo = n >= 0 && n < baloes.length;
     pagina.classList.toggle('lendo', vivo);
-    gs.forEach((g, i) => {
-      const eu = vivo && i === falas[n], b = baloes[i];
-      g.classList.toggle('agora', eu);
-      if (eu) {
-        const k = Math.min(900 / b.w, 560 / b.h);
-        const y = Math.max(b.h * k / 2 + 40, Math.min(1536 - b.h * k / 2 - 150, b.y));
-        g.style.transform = `translate(${512 - b.x}px, ${y - b.y}px) scale(${k})`;
-      } else g.style.transform = '';
+    els.forEach((el, i) => {
+      const eu = i === n, b = baloes[i];
+      el.classList.toggle('agora', eu);
+      if (!eu) { el.style.transform = ''; return; }
+      const k = Math.min((W * 0.92) / b.w, (H * 0.42) / b.h);
+      const y = limitar(b.y + b.h / 2, (b.h * k) / 2 + H * 0.03, H * 0.97 - (b.h * k) / 2);
+      el.style.transform = `translate(${((W / 2 - b.x - b.w / 2) / b.w) * 100}%, ${((y - b.y - b.h / 2) / b.h) * 100}%) scale(${k})`;
     });
-    lido.textContent = vivo ? baloes[falas[n]].t.join(' ') : '';
-    $('#proximo').hidden = n >= falas.length;
-    $('#recomecar').hidden = n < falas.length;
-    if (focado) $(n >= falas.length ? '#recomecar' : '#proximo').focus({ preventScroll: true });
+    lido.textContent = vivo ? baloes[n].fala : '';
+    $('#proximo').hidden = n >= baloes.length;
+    $('#recomecar').hidden = n < baloes.length;
+    if (focado) $(n >= baloes.length ? '#recomecar' : '#proximo').focus({ preventScroll: true });
   };
-  const andar = (d) => mostrar(passo >= falas.length ? 0 : Math.max(-1, passo + d));
+  const andar = (d) => mostrar(passo >= baloes.length ? 0 : Math.max(-1, passo + d));
   pagina.addEventListener('click', (e) => { const r = pagina.getBoundingClientRect(); andar(passo > 0 && e.clientX - r.left < r.width * 0.25 ? -1 : 1); });
   $('#proximo').addEventListener('click', () => { andar(1); const r = pagina.getBoundingClientRect(); if (r.top > innerHeight * 0.45) pagina.scrollIntoView({ block: 'center' }); });
   $('#recomecar').addEventListener('click', () => mostrar(0));
@@ -60,7 +64,7 @@ if (webgl) {
       const nome = caixa.querySelector('.nome');
       const c = montarCaixa(caixa.querySelector('canvas'), {
         aoTrocar(i) { nome.textContent = HQS[i].titulo; },
-        aoVirar(i) { nome.setAttribute('aria-pressed', i >= 0); $('#verso').textContent = i >= 0 ? `${HQS[i].gancho} ${HQS[i].sinopse}` : ''; },
+        aoPuxar(i) { nome.setAttribute('aria-pressed', i >= 0); },
       });
       for (const b of caixa.querySelectorAll('[data-caixa]')) b.addEventListener('click', c[b.dataset.caixa]);
     }).catch(() => caixa.remove());

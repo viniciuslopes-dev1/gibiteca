@@ -35,7 +35,7 @@ O esquema do banco está em [`supabase/schema.sql`](supabase/schema.sql).
 
 Fica em `site/` e sai em `dist/conheca`, então publica junto com o app em `/conheca/`. Para editar: `npm run dev:site`.
 
-- **Artes:** todas originais, nada de editora. `site/src/arte` é gerada por `node site/arte-fonte/gerar.mjs <pasta com os PNGs>`; as falas dos balões estão em `site/src/baloes.js`.
+- **Artes:** capas e páginas de HQs da estante (Marvel), sem licença da editora. `site/src/arte` é gerada por `python3 site/arte-fonte/gerar.py <capas> <páginas> <telas do app>`; a posição dos balões sai em `site/src/baloes.json`.
 - **Lista de espera:** tabela `waitlist` no Supabase. O site só consegue incluir; os e-mails se leem pelo painel (Table Editor).
 
 ## Rodar no computador
