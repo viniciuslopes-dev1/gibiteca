@@ -11,6 +11,13 @@ const urls = () => ({ model: new URL(modelUrl, location.href).href, wasm: new UR
 
 let worker = null;
 let seq = 0;
+// o detector ocupa ~220 MB e o WebAssembly nunca devolve: parado há um tempo, fecha
+const IDLE = 30_000;
+let idleT = null;
+function closeWhenIdle() {
+  clearTimeout(idleT);
+  idleT = setTimeout(() => { if (!waiting.size) { worker?.terminate(); worker = null; } }, IDLE);
+}
 const waiting = new Map();
 function getWorker() {
   if (!worker) {
@@ -19,6 +26,7 @@ function getWorker() {
       const w = waiting.get(e.data.id);
       if (!w) return;
       waiting.delete(e.data.id);
+      closeWhenIdle();
       e.data.error ? w.reject(new Error(e.data.error)) : w.resolve(e.data);
     };
   }

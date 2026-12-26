@@ -1,5 +1,6 @@
 import { IconClose } from './icons.jsx';
 import { resetReaderSettings } from '../lib/settings.js';
+import { sharpSupported } from '../lib/sharp.js';
 
 function Seg({ value, options, onChange }) {
   return (
@@ -58,7 +59,14 @@ export function ReaderSettingsBody({ settings: s, set, direction, onDirection, o
       <Toggle label="Ler quadro a quadro" hint="Cada toque leva ao próximo quadro, na ordem de leitura. Lateral de trás volta. Depois do último quadro, vira a página." checked={s.panelMode && !s.bubbleMode} onChange={(v) => set({ panelMode: v, bubbleMode: v ? false : s.bubbleMode })} />
       <Toggle label="Ler balão a balão" hint="Cada toque amplia o próximo balão. Lateral de trás volta. Para abrir os menus, toque no topo da tela ou segure o dedo." checked={s.bubbleMode} onChange={(v) => set({ bubbleMode: v, panelMode: v ? false : s.panelMode })} />
       <Toggle label="Juntar balões da mesma fala" hint="Balões colados ou encadeados (a mesma conversa em 2 ou 3 balões) aparecem juntos, num toque só" checked={s.bubbleTogether} onChange={(v) => set({ bubbleTogether: v })} />
-      <Toggle label="Balões mais nítidos" hint="Uma IA no próprio aparelho melhora o balão ampliado e já prepara os próximos. Em teste: no iPhone pode fechar o leitor." checked={s.bubbleSharp} onChange={(v) => set({ bubbleSharp: v })} />
+      <Toggle
+        label="Balões mais nítidos"
+        hint={!sharpSupported() ? 'Precisa do iOS 26 ou mais novo.'
+          : s.sharpCrashed && !s.bubbleSharp ? 'Desligou sozinho porque o leitor fechou de repente. Pode ligar de novo para tentar.'
+          : 'Uma IA no próprio aparelho melhora o balão ampliado e já prepara os próximos. Gasta mais bateria.'}
+        checked={s.bubbleSharp && sharpSupported()}
+        onChange={(v) => sharpSupported() && set({ bubbleSharp: v, sharpCrashed: false })}
+      />
       <Toggle label="Ver a página inteira antes" hint="O primeiro toque em cada página mostra a arte; depois vêm os balões ou os quadros" checked={s.bubbleShowPageFirst} onChange={(v) => set({ bubbleShowPageFirst: v })} />
       <label className="range-row">
         <span>Tamanho do balão ampliado <b>{s.bubbleZoom.toFixed(1)}×</b></span>

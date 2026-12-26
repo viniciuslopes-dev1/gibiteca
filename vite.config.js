@@ -31,12 +31,12 @@ export default defineConfig({
         globPatterns: ['**/*.{js,mjs,css,html,png,svg,wasm,woff2}'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: 'index.html',
-        // IA dos balões: WebAssembly do onnxruntime (15 MB; 28 MB na versão com WebGPU), detector (2,4 MB) e nitidez (2,5 MB)
+        // IA dos balões: WebAssembly do onnxruntime (15 MB), detector (2,4 MB) e nitidez (1,2 MB)
         // baixam só quando o modo balão é usado e depois ficam no cache (offline)
-        globIgnores: ['**/ort-wasm*.wasm', '**/*.onnx'],
+        globIgnores: ['**/ort-wasm*.wasm', '**/*.onnx', '**/*.bin'],
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => /\/assets\/(ort-wasm[^/]*\.wasm|(text-det|balloon-sharp)[^/]*\.onnx)$/.test(url.pathname),
+            urlPattern: ({ url }) => /\/assets\/(ort-wasm[^/]*\.wasm|text-det[^/]*\.onnx|balloon-sharp[^/]*\.bin)$/.test(url.pathname),
             handler: 'CacheFirst',
             options: { cacheName: 'baloes-ia', expiration: { maxEntries: 8 } },
           },

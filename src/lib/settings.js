@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { crashedLastTime } from './crashGuard.js';
 
 const KEY = 'gibiteca.reader';
 
@@ -23,7 +24,8 @@ export const DEFAULT_READER = {
   bubbleZoom: 2.2,
   bubbleShowPageFirst: true,
   bubbleDim: 0.72,
-  bubbleSharp: false,     // balão ampliado mais nítido (IA no aparelho); derrubava o leitor no iPhone
+  bubbleSharp: true,      // balão ampliado mais nítido (IA na placa de vídeo do aparelho)
+  sharpCrashed: false,    // a IA foi desligada sozinha porque o leitor caiu com ela ligada
   bubbleTogether: true,   // balões colados da mesma fala aparecem juntos
   // quadro a quadro (exclusivo com o balão a balão)
   panelMode: false,
@@ -34,8 +36,10 @@ function load() {
     const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
     if (!saved.v) delete saved.showPageNumber; // v2: tela cheia por padrão
     if ((saved.v || 0) < 3) delete saved.animation; // v3: folha virando por padrão
-    if ((saved.v || 0) < 4) delete saved.bubbleSharp; // v4: desligado, também para quem já tinha salvo ligado
-    return { ...DEFAULT_READER, ...saved, v: 4 };
+    if ((saved.v || 0) < 5) delete saved.bubbleSharp; // v5: motor leve, ligado de novo
+    const s = { ...DEFAULT_READER, ...saved, v: 5 };
+    if (crashedLastTime()) { s.bubbleSharp = false; s.sharpCrashed = true; localStorage.setItem(KEY, JSON.stringify(s)); }
+    return s;
   }
   catch { return { ...DEFAULT_READER }; }
 }
@@ -45,7 +49,7 @@ let current = load();
 
 export function getReaderSettings() { return current; }
 export function setReaderSettings(patch) {
-  current = { ...current, ...patch, v: 4 };
+  current = { ...current, ...patch, v: 5 };
   localStorage.setItem(KEY, JSON.stringify(current));
   listeners.forEach((l) => l(current));
 }

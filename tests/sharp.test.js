@@ -1,25 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spans, toPlanes, pasteTile, sameTone } from '../src/lib/tiles.js';
+import { spans, cutTile, pasteTile, sameTone } from '../src/lib/tiles.js';
+import { halfToFloat, MAX_SIDE } from '../src/lib/sharpGpu.js';
+import { guard, crashedLastTime } from '../src/lib/crashGuard.js';
 import { createQueue, STOPPED } from '../src/lib/sharpQueue.js';
 import { bubbleArea, bubbleScale } from '../src/lib/bubbleView.js';
 
 test('pedaços cobrem tudo sem buraco nem sobra', () => {
-  for (const n of [8, 224, 225, 700]) {
+  for (const n of [8, 128, 129, 700]) {
     const s = spans(n);
     assert.equal(s[0].a, 0);
     assert.equal(s.at(-1).b, n);
-    s.forEach((t, i) => { if (i) assert.equal(t.a, s[i - 1].b); assert.ok(t.b - t.a <= 224 && t.pa >= 0 && t.pb <= n); });
+    s.forEach((t, i) => { if (i) assert.equal(t.a, s[i - 1].b); assert.ok(t.b - t.a <= 128 && t.pa >= 0 && t.pb <= n); });
   }
 });
 
 for (const k of [2, 4]) test(`emenda dos pedaços é exata (${k}x)`, () => {
-  const W = 300, H = 250, src = new Uint8ClampedArray(W * H * 4);
-  for (let i = 0; i < W * H; i++) { src[i * 4] = i % 251; src[i * 4 + 1] = (i / W) % 256; src[i * 4 + 2] = 90; src[i * 4 + 3] = 255; }
+  const W = 300, H = 150, src = new Uint8Array(W * H * 4);
+  for (let i = 0; i < W * H; i++) src.set([i % 251, (i / W) % 256, 90, 255], i * 4);
   const out = new Uint8ClampedArray(W * k * H * k * 4);
   for (const ty of spans(H)) for (const tx of spans(W)) {
-    const t = toPlanes(src, W, tx, ty), pw = t.w * 4, up = new Float32Array(3 * pw * t.h * 4);
-    for (let c = 0; c < 3; c++) for (let y = 0; y < t.h * 4; y++) for (let x = 0; x < pw; x++) up[c * pw * t.h * 4 + y * pw + x] = t.data[c * t.w * t.h + (y >> 2) * t.w + (x >> 2)];
+    const t = cutTile(src, W, tx, ty), up = new Uint8Array(t.w * k * t.h * k * 4);
+    for (let y = 0; y < t.h * k; y++) for (let x = 0; x < t.w * k; x++) for (let c = 0; c < 4; c++) up[(y * t.w * k + x) * 4 + c] = t.data[(((y / k) | 0) * t.w + ((x / k) | 0)) * 4 + c];
     pasteTile(up, out, W * k, tx, ty, k);
   }
   for (let y = 0; y < H * k; y++) for (let x = 0; x < W * k; x++) for (let c = 0; c < 4; c++) {
@@ -86,10 +88,31 @@ test('área do balão fica dentro da página e o zoom respeita a tela', () => {
   assert.ok(bubbleScale(300, 100, 2.2, 393, 852) < 1.3);
 });
 
-test('sameTone recusa saída preta, clara demais ou NaN', () => {
-  const inp = new Float32Array(3 * 16).fill(0.5), out = (v) => new Float32Array(3 * 256).fill(v);
-  assert.ok(sameTone(inp, out(0.52)));
+test('sameTone recusa saída preta ou clara demais', () => {
+  const inp = new Uint8Array(4 * 16).fill(128), out = (v) => new Uint8Array(4 * 64).fill(v);
+  assert.ok(sameTone(inp, out(133)));
   assert.ok(!sameTone(inp, out(0)));
-  assert.ok(!sameTone(inp, out(0.7)));
-  assert.ok(!sameTone(inp, out(NaN)));
+  assert.ok(!sameTone(inp, out(180)));
+});
+
+test('pesos de 16 bits voltam ao valor certo', () => {
+  assert.deepEqual([...halfToFloat(new Uint16Array([0x3c00, 0xc000, 0, 0x3555, 0x0001]))], [1, -2, 0, 0.333251953125, 2 ** -24]);
+});
+
+test('pedaço com vizinhança cabe nos buffers da placa', () => {
+  for (const n of [100, 129, 300, 671]) for (const t of spans(n)) assert.ok(t.pb - t.pa <= MAX_SIDE);
+});
+
+test('proteção: só acusa queda quando a página morre na tela', () => {
+  const m = new Map(), store = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' }), win = new EventTarget();
+  guard(store, doc, win);
+  assert.ok(crashedLastTime(store)); // morreu lendo
+  assert.ok(!crashedLastTime(store)); // a marca vale uma vez
+  const off = guard(store, doc, win);
+  doc.visibilityState = 'hidden'; doc.dispatchEvent(new Event('visibilitychange'));
+  assert.ok(!crashedLastTime(store)); // trocou de app
+  doc.visibilityState = 'visible'; doc.dispatchEvent(new Event('visibilitychange'));
+  off();
+  assert.ok(!crashedLastTime(store)); // saiu do leitor
 });

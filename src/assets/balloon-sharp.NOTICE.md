@@ -1,14 +1,17 @@
-# balloon-sharp.onnx
+# balloon-sharp.bin
 
-Rede de ampliação **realesr-animevideov3** (SRVGGNetCompact, 4x) do projeto
-[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), de Xintao Wang, a partir
-da exportação ONNX de
+Pesos da rede de ampliação **realesr-animevideov3** (SRVGGNetCompact, 4x) do projeto
+[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), de Xintao Wang, tirados da
+exportação ONNX de
 [Tomoali/realesr-animevideov3-onnx](https://huggingface.co/Tomoali/realesr-animevideov3-onnx)
-(`animevideov3_nchw_256x256_fp32.onnx`). Única mudança: entrada e saída com
-altura e largura livres, em vez de 256x256 fixos. Os pesos são os mesmos.
+(`animevideov3_nchw_256x256_fp32.onnx`) e guardados em 16 bits.
 
-Usado em `src/workers/sharp.worker.js` para deixar o balão ampliado mais nítido,
-rodando no próprio aparelho com onnxruntime-web (WebAssembly). Nada é enviado para fora.
+Usado em `src/lib/sharpGpu.js`, no próprio aparelho. Nada é enviado para fora.
+
+Formato: float16 little-endian, as 18 convoluções em sequência. Cada uma traz os
+pesos em matrizes 4x4 na ordem `[saída/4][entrada/4][ky*3+kx][entrada%4][saída%4]`
+(a primeira tem 3 entradas, completadas com zero até 4), depois os valores de soma
+(bias) e as inclinações do PReLU por canal (um na última, que não tem PReLU).
 
 ## Licença
 

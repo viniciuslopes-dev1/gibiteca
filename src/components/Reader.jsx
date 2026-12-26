@@ -4,7 +4,8 @@ import { getCachedFile, getMisc, setMisc } from '../lib/cache.js';
 import { openBook } from '../lib/formats.js';
 import { getBubbles } from '../lib/bubbles.js';
 import { bubbleSteps } from '../lib/readingOrder.js';
-import { sharpJob, planSharp, closeSharp } from '../lib/sharp.js';
+import { sharpJob, planSharp, closeSharp, sharpSupported } from '../lib/sharp.js';
+import { guard } from '../lib/crashGuard.js';
 import { panelZoom, nextPanel } from '../lib/panelView.js';
 import { useReaderSettings } from '../lib/settings.js';
 import { neighbors } from '../lib/neighbors.js';
@@ -194,7 +195,7 @@ export default function Reader({ comicId }) {
   const [peek, setPeek] = useState(null); // balão ampliado por toque, fora do modo balão
   const wantBubbles = guided || (settings.tapBubbleZoom && mode === 'paged');
   const [nextBubbles, setNextBubbles] = useState(null); // balões da página seguinte
-  const sharpOn = settings.bubbleSharp && wantBubbles && !panelOn;
+  const sharpOn = settings.bubbleSharp && sharpSupported() && wantBubbles && !panelOn;
   useEffect(() => { setPeek(null); }, [page, guided]);
   useEffect(() => {
     if (!wantBubbles || !book || !comic) { setBubbles(null); return; }
@@ -244,6 +245,7 @@ export default function Reader({ comicId }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sharpOn, bubbles, nextBubbles, steps, together, page, urls[page], urls[page + 1], bubbleOn, bIdx, peek, settings.bubbleZoom, settings.fit]);
   useEffect(() => closeSharp, []);
+  useEffect(() => (sharpOn && book ? guard() : undefined), [sharpOn, book]);
 
   const bubbleStep = useCallback((dir) => {
     if (bubbleBusy || !bubbles) return;

@@ -3,7 +3,7 @@
 // STOPPED quando o trabalho foi interrompido (volta para a fila se ainda quiserem).
 export const STOPPED = Symbol('stopped');
 
-export function createQueue(run, { max = 40, onEvict = () => {} } = {}) {
+export function createQueue(run, { max = 24, onEvict = () => {}, onIdle = () => {} } = {}) {
   const done = new Map(); // key -> resultado (null = não deu ou não precisa)
   const subs = new Set();
   let wanted = [], busy = null;
@@ -11,7 +11,7 @@ export function createQueue(run, { max = 40, onEvict = () => {} } = {}) {
   function next() {
     if (busy) return;
     const job = wanted.find((j) => !done.has(j.key));
-    if (!job) return;
+    if (!job) { onIdle(); return; }
     const h = run(job);
     const me = busy = { key: job.key, stop: h.stop, stopping: false };
     h.promise.then((r) => store(job.key, r), (e) => { if (e !== STOPPED) store(job.key, null); })
