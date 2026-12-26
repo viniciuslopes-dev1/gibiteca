@@ -73,6 +73,7 @@ Você pode pedir a íntegra das cláusulas usadas em {{email}}. Respondemos em a
 | Conta, arquivos, capas, progresso e balões | Enquanto a conta existir, mesmo sem assinatura ativa. Apagados em até 30 dias depois que você exclui a conta |
 | Registros de acesso (data, hora e IP) | 6 meses, mesmo se a conta for excluída antes |
 | Eventos de segurança | 6 meses |
+| Registro da exclusão da conta: código interno e datas, sem e-mail | 5 anos |
 | Aceite dos termos | Enquanto a conta existir e por mais 5 anos |
 | Pedidos sobre dados e atendimentos | 5 anos depois da resposta |
 | Dados de pagamento e fiscais | O prazo exigido pela lei tributária, em regra 5 anos. Se você excluir a conta, ficam sem ligação com ela no nosso banco |
