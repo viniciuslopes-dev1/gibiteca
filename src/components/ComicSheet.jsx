@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { updateComic, deleteComic, downloadComic, myUserId, isOwner } from '../lib/library.js';
-import { removeCachedFile } from '../lib/cache.js';
+import { updateComic, deleteComic, downloadComic, canEdit } from '../lib/library.js';
+import { removeCachedFile, getCachedFile } from '../lib/cache.js';
+import { saveFile } from '../lib/saveFile.js';
 import { formatBytes } from '../lib/meta.js';
 import { go } from '../App.jsx';
 import { IconClose, IconStar, IconTrash, IconCheck, IconBook, IconDownload, IconRefresh } from './icons.jsx';
@@ -10,8 +11,9 @@ export default function ComicSheet({ comic, cover, offline, onClose, onChanged, 
   const [form, setForm] = useState({ title: comic.title, series: comic.series || '', issue: comic.issue || '', year: comic.year || '', collection: comic.collection || '', arc: comic.arc || '', reading_order: comic.reading_order ?? '' });
   const [busy, setBusy] = useState(null);
   const [err, setErr] = useState(null);
-  const [owner, setOwner] = useState(true);
-  useEffect(() => { myUserId().then((uid) => setOwner(isOwner(comic, uid))); }, [comic]);
+  const [owner, setOwner] = useState(false);
+  const [original, setOriginal] = useState(null); // baixa num toque e salva em outro: o iPhone exige um toque recente
+  useEffect(() => { canEdit(comic).then(setOwner); }, [comic]);
 
   const run = async (label, fn) => {
     setBusy(label); setErr(null);
@@ -65,6 +67,9 @@ export default function ComicSheet({ comic, cover, offline, onClose, onChanged, 
               {offline
                 ? <button className="act" onClick={() => run('off', async () => { await removeCachedFile(comic.id); onOfflineChange(comic.id, false); })}><IconDownload />Tirar do aparelho</button>
                 : <button className="act" onClick={() => run('dl', async () => { await downloadComic(comic); onOfflineChange(comic.id, true); })}><IconDownload />{busy === 'dl' ? 'Baixando…' : 'Baixar para ler offline'}</button>}
+              {owner && (original
+                ? <button className="act" onClick={() => run('save-file', () => saveFile(original, `${comic.title}.${comic.file_path.split('.').pop()}`))}><IconDownload />Salvar arquivo</button>
+                : <button className="act" onClick={() => run('get-file', async () => { setOriginal((await getCachedFile(comic.id)) || (await downloadComic(comic))); onOfflineChange(comic.id, true); })}><IconDownload />{busy === 'get-file' ? 'Baixando…' : 'Pegar arquivo original'}</button>)}
               {owner && <button className="act danger" onClick={() => { if (confirm(`Excluir "${comic.title}"? A HQ sai da estante e o arquivo é apagado da nuvem. Não dá para desfazer.`)) run('del', async () => { await deleteComic(comic); onChanged(comic, true); }); }}><IconTrash />Excluir</button>}
             </div>
           </div>

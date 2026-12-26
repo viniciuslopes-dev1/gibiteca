@@ -39,4 +39,13 @@ export function sb() {
   return client;
 }
 
+// Sessão guardada no aparelho. Sem internet, o Supabase não consegue renovar o acesso vencido e
+// responde "sem sessão", mas mantém esta cópia; ela só some ao sair ou se o servidor a recusar.
+export function storedSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem('gibiteca.auth') || 'null');
+    return s?.user && s.refresh_token ? s : null;
+  } catch { return null; }
+}
+
 export const BUCKET = 'comics';
