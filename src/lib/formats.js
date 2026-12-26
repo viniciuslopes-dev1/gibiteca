@@ -60,11 +60,13 @@ async function openLibarchive(blob) {
   const Archive = await loadArchive();
   const file = blob instanceof File ? blob : new File([blob], 'comic');
   const archive = await Archive.open(file);
+  // extractFiles() descompacta tudo na memória, não só as páginas: confere a lista crua,
+  // que inclui os outros arquivos e os nomes repetidos (getFilesArray() esconde os dois).
+  try { checkEntries(await archive.client.listFiles()); } catch (e) { archive.close?.(); throw e; }
   const list = (await archive.getFilesArray())
     .map((e) => ({ full: (e.path || '') + e.file.name, entry: e }))
     .filter((e) => isPageName(e.full))
     .sort((a, b) => naturalCompare(a.full, b.full));
-  try { checkEntries(list.map((e) => ({ size: e.entry.file.size }))); } catch (e) { archive.close?.(); throw e; }
   const index = new Map(list.map((e, i) => [e.full, i]));
   const waiters = list.map(() => {
     const w = { done: false };

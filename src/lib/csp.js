@@ -1,5 +1,6 @@
 // Política de segurança da página (Content-Security-Policy), posta no index.html no build.
-// Mesmo que um código estranho entre na página, ele não roda nem manda dados para fora.
+// Se um código estranho entrar na página, o navegador não o executa nem deixa mandar dados para fora.
+// Não vale dentro dos workers (PDF, RAR, balões): para eles a política precisa vir do servidor.
 export function buildCsp(supabaseUrl) {
   const url = new URL(supabaseUrl);
   const supabase = [url.origin];

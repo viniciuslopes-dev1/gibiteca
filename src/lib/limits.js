@@ -3,7 +3,7 @@
 export const LIMITS = {
   pages: 5000,
   pageBytes: 150 * 1024 * 1024,        // uma página, já descompactada
-  totalBytes: 6 * 1024 * 1024 * 1024,  // o arquivo inteiro, já descompactado
+  totalBytes: 2 * 1024 * 1024 * 1024,  // o arquivo inteiro, já descompactado
 };
 
 // entries: [{ size }] com o tamanho descompactado que o próprio arquivo declara
