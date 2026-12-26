@@ -81,6 +81,13 @@ Em Configurações → Abrir administração, só para quem está em `admins`. Q
 - **Mudanças em contas e pedidos** exigem senha digitada nos últimos 15 minutos.
 - **Registro:** `admin_log` guarda quem fez o quê por 5 anos, sem e-mails. Ninguém altera pelo app nem pela chave do servidor.
 - **Conta bloqueada:** não lê, não baixa nem envia. Ainda baixa os próprios dados, faz pedidos, cancela a assinatura e apaga a conta. Um link de download já entregue vale até uma hora. A cobrança não para sozinha.
+- **Primeiro administrador num banco vazio:** a migração do catálogo só promove quem já tem HQs, então um banco novo começa sem nenhum. No SQL Editor do Supabase, libere o seu e-mail, crie a conta (pelo app ou em Authentication → Users) e promova. Os outros administradores saem da própria tela.
+
+  ```sql
+  insert into public.signup_allowlist (email) values (lower('voce@exemplo.com')) on conflict do nothing;
+  -- depois de criar a conta e confirmar o e-mail:
+  insert into public.admins (user_id) select id from auth.users where email = lower('voce@exemplo.com') and email_confirmed_at is not null;
+  ```
 - **Publicar:** a migração `20261226200000_admin.sql` precisa das de contas, mensalidade, catálogo, LGPD e segurança já aplicadas. Depois dela, as funções `r2`, `conta` e `admin`, e por fim o app. O teste `admin.test.js` também precisa de todas elas na pasta `supabase/migrations`.
 
 ## Cloudflare R2
