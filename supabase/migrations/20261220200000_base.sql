@@ -1,7 +1,7 @@
 -- Base do HQverso num banco vazio: a estrutura de antes de 26/12/2026, sem nenhum dado.
 -- Rode as migrações desta pasta na ordem do nome. Esta sozinha NÃO basta para abrir a clientes:
 -- as seguintes separam as contas e fecham o que ainda sobra aqui.
--- Não rode no banco antigo (o da estante pessoal): ele já tem estas tabelas.
+-- Não rode no banco que já está em uso: ele já tem estas tabelas. Serve para testes e para recomeçar do zero.
 create table public.comics (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
