@@ -76,6 +76,9 @@ do $$ declare b jsonb; begin
   perform set_config('test.uid', '00000000-0000-0000-0000-00000000000a', true);
   b := my_billing();
   assert b->>'visible' = 'true' and b#>>'{subscription,status}' = 'active' and b->>'can_subscribe' = 'false', b::text;
+  update subscriptions set status = 'canceled', canceled_at = now(), refund_requested_at = now();
+  b := my_billing();
+  assert b->>'visible' = 'true' and b#>>'{subscription,refund_until}' is not null, 'reembolso pendente não some: ' || b::text;
   perform set_config('test.uid', '00000000-0000-0000-0000-00000000000b', true);
   assert my_billing()->>'visible' = 'false';
 end $$;

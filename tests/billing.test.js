@@ -466,3 +466,37 @@ test('com a chave de teste, cancelar uma assinatura real avisa em vez de fingir 
   await rejects(w.billing.cancel(USER), 503);
   await rejects(w.billing.subscribe({ ...USER, email_confirmed_at: null }, INPUT), 403, /e-mail/);
 });
+
+test('reembolso cujo encerramento falhou é concluído pelo próximo aviso, sem a pessoa tocar em nada', async () => {
+  const w = world();
+  const p = await w.subscribeAndPay({ metodo: 'CREDIT_CARD' });
+  w.fail.deleteSubscription = new Error('fora do ar');
+  await w.billing.refund(USER);
+  await rejects(w.billing.subscribe(USER, INPUT), 409, /reembolso/i);
+  delete w.fail.deleteSubscription;
+  await w.event(p, 'PAYMENT_REFUNDED');
+  assert.equal(w.remoteSubs.size, 0);
+  assert.equal(w.sub().status, 'refunded');
+});
+
+test('contestação de um mês antigo também encerra', async () => {
+  const w = world();
+  const p1 = await w.subscribeAndPay({ metodo: 'CREDIT_CARD' });
+  w.go(31);
+  const p2 = w.charge(w.sub().provider_subscription_id, '2027-02-10');
+  w.set(p2, 'CONFIRMED');
+  await w.event(p2, 'PAYMENT_CONFIRMED');
+  w.set(p1, 'CHARGEBACK_REQUESTED');
+  await w.event(p1, 'PAYMENT_CHARGEBACK_REQUESTED');
+  assert.equal(w.remoteSubs.size, 0);
+  assert.match(w.sub().attention, /contestada/);
+});
+
+test('cartão em análise: nem desistir nem trocar de forma de pagamento', async () => {
+  const w = world();
+  await w.billing.subscribe(USER, { ...INPUT, metodo: 'CREDIT_CARD' });
+  w.set(w.lastPay(), 'AWAITING_RISK_ANALYSIS');
+  await rejects(w.billing.cancel(USER), 409, /análise/);
+  await rejects(w.billing.subscribe(USER, INPUT), 409, /análise/);
+  assert.equal(w.remoteSubs.size, 1);
+});

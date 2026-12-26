@@ -114,14 +114,21 @@ returns jsonb language sql stable security definer set search_path to '' as $$
   with me as (select auth.uid() as uid),
   cfg as (select * from public.billing_settings),
   ex as (select exists (select 1 from public.billing_exempt e, me where e.user_id = me.uid) as v),
-  -- quem tem assinatura real em aberto sempre a vê e pode cancelar, mesmo com a cobrança desligada
+  -- quem tem assinatura real em aberto ou reembolso pendente sempre vê a tela, mesmo com a cobrança desligada
   live as (select exists (select 1 from public.subscriptions s, me where s.user_id = me.uid and s.environment = 'on'
-    and s.status in ('pending', 'active', 'past_due')) as v),
+    and (s.status in ('pending', 'active', 'past_due') or (s.refund_requested_at is not null and s.status <> 'refunded'))) as v),
   env as (select case when cfg.mode = 'on' or live.v then 'on' else 'test' end as v from cfg, live),
   sub as (
     select s.* from public.subscriptions s, me, env
     where s.user_id = me.uid and s.environment = env.v and s.status <> 'expired'
     order by (s.status in ('pending', 'active', 'past_due')) desc, s.created_at desc limit 1
+  ),
+  -- o reembolso vale para a última contratação paga, que pode não ser a que está na tela
+  paid as (
+    select s.first_paid_at from public.subscriptions s, me, env
+    where s.user_id = me.uid and s.environment = env.v and s.first_paid_at is not null
+      and (s.refund_requested_at is null or s.status <> 'refunded')
+    order by (s.refund_requested_at is not null) desc, s.created_at desc limit 1
   )
   select jsonb_build_object(
     'visible', me.uid is not null and (cfg.mode = 'on' or live.v or (cfg.mode = 'test' and ex.v)),
@@ -137,7 +144,7 @@ returns jsonb language sql stable security definer set search_path to '' as $$
         'status', sub.status, 'method', sub.method, 'price_cents', sub.price_cents,
         'current_period_end', sub.current_period_end, 'canceled_at', sub.canceled_at,
         'refund_requested_at', sub.refund_requested_at, 'pay_url', sub.pay_url,
-        'refund_until', sub.first_paid_at + make_interval(days => cfg.refund_days)) from sub),
+        'refund_until', (select paid.first_paid_at from paid) + make_interval(days => cfg.refund_days)) from sub),
     'payments', coalesce((select jsonb_agg(jsonb_build_object(
         'amount_cents', p.amount_cents, 'status', p.status, 'due_date', p.due_date, 'paid_on', p.paid_on)
         order by p.due_date desc)
