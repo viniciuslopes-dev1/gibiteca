@@ -17,7 +17,7 @@ import { balloonsFromLines } from '../lib/balloons.js';
 import { createTextDetector } from '../lib/textDetector.js';
 import { findPanelBoxes, orderPanels } from '../lib/panels.js';
 
-export const ENGINE_VERSION = 3;
+export const ENGINE_VERSION = 5;
 
 let detector = null; // Promise<{detect}> | null
 async function getDetector(urls) {

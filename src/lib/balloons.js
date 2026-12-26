@@ -141,7 +141,6 @@ export function balloonsFromLines(rgba, W, H, lines) {
       const [rid, cnt] = [...shared.entries()].sort((p, q) => q[1] - p[1])[0];
       if (cnt > seeds * 0.3) { regions[rid].blocks.push(b); continue; }
     }
-    if (b.bg.share < 0.3) { regions.push(openRegion(b)); continue; }
     // janela de busca: o balão abraça o texto com folga de algumas linhas
     const m = Math.max(b.lh * 3, (b.x1 - b.x0) * 0.8, (b.y1 - b.y0) * 1.1);
     const wx0 = Math.max(0, Math.floor(b.x0 - m)), wy0 = Math.max(0, Math.floor(b.y0 - m));
@@ -175,11 +174,89 @@ export function balloonsFromLines(rgba, W, H, lines) {
     };
     // tolerância apertada: o fundo do quadro pode ser quase branco; se vazar
     // (brilho, degradê encostado no balão), tenta de novo mais apertado
-    let f = flood(b.bg.flat ? 24 : 30);
-    if (f.leaked) f = flood(12);
+    // segunda tentativa (fundo em degradê, balão que encosta na calha ou num
+    // fundo da mesma cor): espalha sem atravessar a tinta do contorno nem um
+    // salto brusco de cor; o traço preto do balão é a parede
+    const inkFlood = (base) => {
+      const ww = wx1 - wx0 + 1, wh = wy1 - wy0 + 1;
+      const ink = new Uint8Array(ww * wh), seen = new Uint8Array(ww * wh);
+      for (let y = wy0; y <= wy1; y++) for (let x = wx0; x <= wx1; x++) if (isInk(rgba, (y * W + x) * 4, b.bg)) ink[(y - wy0) * ww + x - wx0] = 1;
+      // parede = tinta engordada 1 px (fecha falhas pequenas no traço)
+      const wall = (x, y) => {
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx - wx0, yy = y + dy - wy0;
+          if (xx >= 0 && yy >= 0 && xx < ww && yy < wh && ink[yy * ww + xx]) return true;
+        }
+        return false;
+      };
+      const step = (i, j) => { const a = i * 4, c = j * 4; return Math.abs(rgba[a] - rgba[c]) <= 22 && Math.abs(rgba[a + 1] - rgba[c + 1]) <= 22 && Math.abs(rgba[a + 2] - rgba[c + 2]) <= 22; };
+      const free = (i) => owner[i] < 0 || owner[i] === rid;
+      let sp = 0, area = 0, x0 = base ? base.x0 : W, y0 = base ? base.y0 : H, x1 = base ? base.x1 : 0, y1 = base ? base.y1 : 0, edge = 0;
+      const visit = (i) => { const x = i % W, y = (i / W) | 0; seen[(y - wy0) * ww + x - wx0] = 1; owner[i] = rid; stack[sp++] = i; };
+      // sementes: o papel entre as linhas de texto (fora do miolo das letras) e o que a 1ª mancha já pegou
+      const cores = b.lines.map((l) => l.core);
+      for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) {
+        const i = y * W + x;
+        if (!free(i) || wall(x, y) || cores.some((c) => x >= c.x0 && x < c.x1 && y >= c.y0 && y < c.y1)) continue;
+        if (owner[i] !== rid && !near(rgba, i, b.bg, 40)) continue;
+        visit(i);
+      }
+      if (!sp) return { leaked: true };
+      while (sp) {
+        const i = stack[--sp];
+        const x = i % W, y = (i / W) | 0;
+        area++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x === wx0 || x === wx1 || y === wy0 || y === wy1) { edge++; continue; }
+        for (const j of [i - 1, i + 1, i - W, i + W]) {
+          const xx = j % W, yy = (j / W) | 0;
+          if (seen[(yy - wy0) * ww + xx - wx0] || !free(j)) continue;
+          // pixel da 1ª mancha passa sempre; pixel novo precisa não ser parede nem salto de cor
+          if (owner[j] !== rid && (wall(xx, yy) || !step(i, j))) continue;
+          visit(j);
+        }
+      }
+      const leaked = edge > perim * (touchesPageEdge ? 0.25 : 0.06);
+      if (leaked) clearRegion(owner, W, rid, Math.min(x0, wx0), Math.min(y0, wy0), Math.max(x1, wx1), Math.max(y1, wy1));
+      return { leaked, area, x0, y0, x1, y1 };
+    };
+    const tol = b.bg.flat ? 24 : 30;
+    let f = b.bg.share < 0.3 ? { leaked: true } : flood(tol);
+    if (f.leaked && b.bg.share >= 0.3) f = flood(12);
+    if (f.leaked) f = inkFlood(null);
+    else {
+      // papel com grão (scan antigo, degradê): a mancha por cor para antes da
+      // borda. Completa até a tinta do contorno; se isso vazar, volta à 1ª.
+      const g = inkFlood(f);
+      if (!g.leaked) f = g;
+      else f = flood(tol);
+    }
     if (f.leaked) { regions.push(openRegion(b)); continue; }
     const { area, x0, y0, x1, y1 } = f;
     regions.push({ blocks: [b], x0, y0, x1: x1 + 1, y1: y1 + 1, area, leaked: false, rid });
+  }
+
+  // texto que vazou (ficaria retângulo) mas cujo papel foi pintado depois pela
+  // mancha de um balão vizinho: é um balão grudado nele. Entra nessa mancha,
+  // que se divide entre os dois (antes, o vizinho levava um pedaço dele).
+  for (const r of regions) {
+    if (!r.leaked || r.blocks.length !== 1) continue;
+    const b = r.blocks[0];
+    const cnt = new Map();
+    let seeds = 0;
+    for (let y = Math.max(0, Math.floor(b.y0)); y <= Math.min(H - 1, Math.ceil(b.y1)); y += 2) for (let x = Math.max(0, Math.floor(b.x0)); x <= Math.min(W - 1, Math.ceil(b.x1)); x += 2) {
+      const i = y * W + x;
+      if (!near(rgba, i, b.bg, 34)) continue;
+      seeds++;
+      if (owner[i] >= 0) cnt.set(owner[i], (cnt.get(owner[i]) || 0) + 1);
+    }
+    if (!cnt.size) continue;
+    const [rid, n] = [...cnt.entries()].sort((p, q) => q[1] - p[1])[0];
+    const host = regions.find((t) => !t.leaked && t.rid === rid);
+    if (!host || n < seeds * 0.4) continue;
+    host.blocks.push(b);
+    r.blocks = [];
   }
 
   const out = [];
@@ -190,14 +267,20 @@ export function balloonsFromLines(rgba, W, H, lines) {
     }
     // vários blocos na mesma mancha: um balão com parágrafos, ou balões colados?
     const parts = r.blocks.length === 1 ? [{ box: r, blocks: r.blocks }] : splitRegion(owner, W, r);
-    for (const part of parts) {
-      // com vários balões na mesma mancha, cada pixel pertence ao bloco mais perto
-      const mine = parts.length > 1 ? nearestIn(r.blocks, part.blocks) : null;
+    // vários balões na mesma mancha (vazou por uma falha do traço entre eles):
+    // cada pixel fica com o balão cujo texto chega nele primeiro andando por
+    // dentro da mancha. A divisa cai na falha, não numa reta entre os textos.
+    const geo = parts.length > 1 ? geodesicParts(owner, W, r, parts) : null;
+    for (const [pi, part] of parts.entries()) {
+      const near0 = parts.length > 1 ? nearestIn(r.blocks, part.blocks) : null;
+      const mine = geo ? (x, y) => { const l = geo(x, y); return l < 0 ? near0(x, y) : l === pi; } : null;
       const box = grow(owner, W, r.rid, part.box, part.blocks, mine);
       // balão é cheio: a mancha ocupa boa parte da caixa (fora as letras).
       // Mancha rala = textura da arte que por acaso tem a cor do fundo.
       if (fillRatio(owner, W, r.rid, box, part.blocks) < 0.55) for (const b of part.blocks) out.push(finalize(padBox(b), [b], true));
-      else out.push({ ...finalize(box, part.blocks, false), rid: r.rid, mine });
+      // para o contorno, a caixa vai até as pontas da curva (topo e base do
+      // oval são estreitos e não podem virar um lado reto)
+      else out.push({ ...finalize(grow(owner, W, r.rid, part.box, part.blocks, mine, 0.08), part.blocks, false), rid: r.rid, mine });
     }
   }
 
@@ -235,25 +318,63 @@ export function balloonsFromLines(rgba, W, H, lines) {
 
   // caixas contidas em outras (balão dentro de balão = mesmo balão)
   // (só para texto solto: cada balão fechado veio do seu próprio texto)
-  const res = kept.filter((a, i) => !(a.open && kept.some((b, j) => j !== i && inside(a, b) && (area(b) > area(a) || j < i))));
+  let res = kept.filter((a, i) => !(a.open && kept.some((b, j) => j !== i && inside(a, b) && (area(b) > area(a) || j < i))));
   const groups = chainGroups(res);
   // contorno exato de cada balão fechado (o leitor recorta por ele)
-  for (const o of res) {
-    if (o.open || o.rid == null) continue;
-    const ls = o.blocks.flatMap((b) => b.lines);
-    const ch = ls.reduce((t, l) => t + (l.cy1 ?? l.y1) - (l.cy0 ?? l.y0), 0) / Math.max(1, ls.length);
-    const text = { x0: Math.min(...o.blocks.map((b) => b.x0)), y0: Math.min(...o.blocks.map((b) => b.y0)), x1: Math.max(...o.blocks.map((b) => b.x1)), y1: Math.max(...o.blocks.map((b) => b.y1)) };
+  const extra = [];
+  let nextG = Math.max(0, ...groups.filter((g) => g != null)) + 1;
+  res.forEach((o, oi) => {
+    if (o.open || o.rid == null) return;
     const rid = o.rid, mine = o.mine;
-    const cores = ls.map((l) => l.core).filter(Boolean);
-    const poly = balloonPolygon((x, y) => owner[y * W + x] === rid && (!mine || mine(x, y)), W, H, o, text, ch, cores);
-    if (!poly) continue;
-    o.shape = poly;
-    // a caixa passa a ser a do contorno (com o traço), sem perder o texto
-    let px0 = Infinity, py0 = Infinity, px1 = -Infinity, py1 = -Infinity;
-    for (const [x, y] of poly) { px0 = Math.min(px0, x); py0 = Math.min(py0, y); px1 = Math.max(px1, x); py1 = Math.max(py1, y); }
-    o.x0 = Math.max(0, Math.min(px0, text.x0)); o.y0 = Math.max(0, Math.min(py0, text.y0));
-    o.x1 = Math.min(W, Math.max(px1, text.x1)); o.y1 = Math.min(H, Math.max(py1, text.y1));
-  }
+    const inside = (x, y) => owner[y * W + x] === rid && (!mine || mine(x, y));
+    const ink = (x, y) => isInk(rgba, (y * W + x) * 4, o.blocks[0].bg);
+    // traço preto seguido de fundo escuro: a corrida do traço para quando a cor muda
+    const same = (ax, ay, bx, by) => { const p = (ay * W + ax) * 4, q = (by * W + bx) * 4; return Math.abs(rgba[p] - rgba[q]) <= 60 && Math.abs(rgba[p + 1] - rgba[q + 1]) <= 60 && Math.abs(rgba[p + 2] - rgba[q + 2]) <= 60; };
+    const shapeOf = (blocks) => {
+      const ls = blocks.flatMap((b) => b.lines);
+      const ch = ls.reduce((t, l) => t + (l.cy1 ?? l.y1) - (l.cy0 ?? l.y0), 0) / Math.max(1, ls.length);
+      const text = { x0: Math.min(...blocks.map((b) => b.x0)), y0: Math.min(...blocks.map((b) => b.y0)), x1: Math.max(...blocks.map((b) => b.x1)), y1: Math.max(...blocks.map((b) => b.y1)) };
+      const cores = ls.map((l) => l.core).filter(Boolean);
+      return { poly: balloonPolygon(inside, W, H, o, text, ch, cores, ink, { same }), text };
+    };
+    // a mancha pode juntar balões que só se encostam: cada texto tem que cair
+    // dentro do contorno; texto que ficou de fora ganha o seu próprio balão
+    let left = [...o.blocks];
+    const found = [];
+    let first = shapeOf(left);
+    while (left.length) {
+      const sh = found.length || !first.poly ? shapeOf([left[0]]) : first;
+      if (!sh.poly) { if (!found.length) return; break; }
+      const inB = left.filter((b) => inPoly(sh.poly, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2));
+      const mineB = inB.length ? inB : [left[0]];
+      left = left.filter((b) => !mineB.includes(b));
+      // o contorno é refeito só com os textos dele (o texto de fora não pesa)
+      found.push(mineB.length === o.blocks.length || !found.length && mineB.length === 1 ? { blocks: mineB, ...sh } : { blocks: mineB, ...shapeOf(mineB) });
+      first = { poly: null };
+    }
+    const setShape = (t, f) => {
+      if (!f.poly) return false;
+      t.shape = f.poly;
+      f.text = { x0: Math.min(...f.blocks.map((b) => b.x0)), y0: Math.min(...f.blocks.map((b) => b.y0)), x1: Math.max(...f.blocks.map((b) => b.x1)), y1: Math.max(...f.blocks.map((b) => b.y1)) };
+      // a caixa passa a ser a do contorno (com o traço), sem perder o texto
+      let px0 = Infinity, py0 = Infinity, px1 = -Infinity, py1 = -Infinity;
+      for (const [x, y] of f.poly) { px0 = Math.min(px0, x); py0 = Math.min(py0, y); px1 = Math.max(px1, x); py1 = Math.max(py1, y); }
+      t.x0 = Math.max(0, Math.min(px0, f.text.x0)); t.y0 = Math.max(0, Math.min(py0, f.text.y0));
+      t.x1 = Math.min(W, Math.max(px1, f.text.x1)); t.y1 = Math.min(H, Math.max(py1, f.text.y1));
+      return true;
+    };
+    setShape(o, found[0]);
+    if (found.length > 1) {
+      o.blocks = found[0].blocks;
+      // os pedaços encostam: continuam a mesma fala encadeada
+      if (groups[oi] == null) groups[oi] = nextG++;
+      for (const f of found.slice(1)) {
+        const t = { ...o, blocks: f.blocks, shape: null };
+        if (setShape(t, f)) extra.push({ o: t, g: groups[oi] });
+      }
+    }
+  });
+  for (const e of extra) { res.push(e.o); groups.push(e.g); }
   const r5 = (v) => Math.round(v * 1e4) / 1e4;
   return res.map((o, i) => ({
     x: o.x0 / W, y: o.y0 / H, w: (o.x1 - o.x0) / W, h: (o.y1 - o.y0) / H,
@@ -273,7 +394,7 @@ function linesApart(rgba, W, H, A, B) {
   // se não chega na de baixo, tem um contorno no meio (balões colados)
   const top = A.y0 < B.y0 ? A : B, bot = top === A ? B : A;
   // linhas quase coladas não têm espaço para um contorno entre elas
-  if (bot.cy0 - top.cy1 < Math.min(top.ch, bot.ch) * 1.0) return false;
+  if (bot.cy0 - top.cy1 < Math.min(top.ch, bot.ch) * 0.45) return false;
   const bg = a.share >= b.share ? a : b;
   if (bg.share < 0.25) return false;
   const x0 = Math.max(0, Math.floor(Math.min(A.x0, B.x0))), x1 = Math.min(W - 1, Math.ceil(Math.max(A.x1, B.x1)));
@@ -318,7 +439,7 @@ function nearestIn(all, group) {
   };
 }
 
-function grow(owner, W, rid, lim, blocks, mine) {
+function grow(owner, W, rid, lim, blocks, mine, GROW = 0.25) {
   const ok = mine ? (i) => owner[i] === rid && mine(i % W, (i / W) | 0) : (i) => owner[i] === rid;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const b of blocks) { x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0); x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1); }
@@ -330,23 +451,34 @@ function grow(owner, W, rid, lim, blocks, mine) {
   const col = (x, a, b) => { let n = 0; for (let y = a; y <= b; y++) if (ok(y * W + x)) n++; return n; };
   for (let moved = true; moved;) {
     moved = false;
-    if (y0 > lim.y0 && row(y0 - 1, x0, x1) >= tw * 0.25) { y0--; moved = true; }
-    if (y1 < lim.y1 - 1 && row(y1 + 1, x0, x1) >= tw * 0.25) { y1++; moved = true; }
-    if (x0 > lim.x0 && col(x0 - 1, y0, y1) >= th * 0.25) { x0--; moved = true; }
-    if (x1 < lim.x1 - 1 && col(x1 + 1, y0, y1) >= th * 0.25) { x1++; moved = true; }
+    // limiar baixo: a curva do topo/base de um balão oval é estreita e não
+    // pode virar um lado reto; o rabicho (fino) a abertura do contorno tira
+    if (y0 > lim.y0 && row(y0 - 1, x0, x1) >= tw * GROW) { y0--; moved = true; }
+    if (y1 < lim.y1 - 1 && row(y1 + 1, x0, x1) >= tw * GROW) { y1++; moved = true; }
+    if (x0 > lim.x0 && col(x0 - 1, y0, y1) >= th * GROW) { x0--; moved = true; }
+    if (x1 < lim.x1 - 1 && col(x1 + 1, y0, y1) >= th * GROW) { x1++; moved = true; }
   }
   return { x0, y0, x1: x1 + 1, y1: y1 + 1 };
 }
 
 function fillRatio(owner, W, rid, box, blocks) {
-  const cores = blocks.flatMap((b) => b.lines.map((l) => l.core));
-  let n = 0, tot = 0;
-  for (let y = box.y0; y < box.y1; y++) for (let x = box.x0; x < box.x1; x++) {
-    if (cores.some((c) => x >= c.x0 && x < c.x1 && y >= c.y0 && y < c.y1)) continue;
-    tot++;
-    if (owner[y * W + x] === rid) n++;
+  // pixels cercados pela mancha (letras e o serrilhado em volta delas) contam
+  // como cheios; textura da arte deixa buracos ligados à borda da caixa
+  const x0 = Math.floor(box.x0), y0 = Math.floor(box.y0), w = Math.ceil(box.x1) - x0, h = Math.ceil(box.y1) - y0;
+  if (w <= 0 || h <= 0) return 1;
+  const own = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) own[y * w + x] = owner[(y + y0) * W + x + x0] === rid ? 1 : 0;
+  const out = new Uint8Array(w * h), st = [];
+  const push = (i) => { if (!own[i] && !out[i]) { out[i] = 1; st.push(i); } };
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+  while (st.length) {
+    const i = st.pop(), x = i % w, y = (i / w) | 0;
+    if (x > 0) push(i - 1); if (x < w - 1) push(i + 1); if (y > 0) push(i - w); if (y < h - 1) push(i + w);
   }
-  return tot ? n / tot : 1;
+  let n = 0;
+  for (let i = 0; i < w * h; i++) if (!out[i]) n++;
+  return n / (w * h);
 }
 
 // miolo da linha: a altura real das letras e a largura sem a margem do DB
@@ -421,6 +553,14 @@ function inside(a, b) {
 
 function clearRegion(owner, W, rid, x0, y0, x1, y1) {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (owner[y * W + x] === rid) owner[y * W + x] = -1;
+}
+
+
+// tinta do traço: bem mais escura que o papel do balão (preta ou colorida)
+function isInk(rgba, j, paper) {
+  const lum = 0.3 * rgba[j] + 0.59 * rgba[j + 1] + 0.11 * rgba[j + 2];
+  const pl = paper ? 0.3 * paper.r + 0.59 * paper.g + 0.11 * paper.b : 255;
+  return lum < pl - 70;
 }
 
 function near(rgba, i, c, tol) {
@@ -544,4 +684,42 @@ function sameBalloon(owner, W, r, A, B) {
   const span = (b) => Math.abs(px) * (b.x1 - b.x0) + Math.abs(py) * (b.y1 - b.y0);
   const ref = Math.min(span(A), span(B));
   return neck >= ref * 0.75;
+}
+
+// rótulo de cada pixel da mancha: a parte (balão) que chega nele primeiro,
+// espalhando ao mesmo tempo a partir do texto de cada parte (-1: não chegou)
+function geodesicParts(owner, W, r, parts) {
+  const x0 = r.x0, y0 = r.y0, w = r.x1 - r.x0, h = r.y1 - r.y0;
+  const lab = new Int8Array(w * h).fill(-1);
+  let q = [];
+  parts.forEach((p, pi) => {
+    for (const b of p.blocks) {
+      for (let y = Math.max(y0, Math.floor(b.y0)); y < Math.min(y0 + h, Math.ceil(b.y1)); y++)
+        for (let x = Math.max(x0, Math.floor(b.x0)); x < Math.min(x0 + w, Math.ceil(b.x1)); x++) {
+          const k = (y - y0) * w + x - x0;
+          if (owner[y * W + x] === r.rid && lab[k] < 0) { lab[k] = pi; q.push(k); }
+        }
+    }
+  });
+  while (q.length) {
+    const nq = [];
+    for (const k of q) {
+      const x = k % w, y = (k / w) | 0, l = lab[k];
+      if (x > 0 && lab[k - 1] < 0 && owner[(y + y0) * W + x - 1 + x0] === r.rid) { lab[k - 1] = l; nq.push(k - 1); }
+      if (x < w - 1 && lab[k + 1] < 0 && owner[(y + y0) * W + x + 1 + x0] === r.rid) { lab[k + 1] = l; nq.push(k + 1); }
+      if (y > 0 && lab[k - w] < 0 && owner[(y - 1 + y0) * W + x + x0] === r.rid) { lab[k - w] = l; nq.push(k - w); }
+      if (y < h - 1 && lab[k + w] < 0 && owner[(y + 1 + y0) * W + x + x0] === r.rid) { lab[k + w] = l; nq.push(k + w); }
+    }
+    q = nq;
+  }
+  return (x, y) => (x < x0 || y < y0 || x >= x0 + w || y >= y0 + h ? -1 : lab[(y - y0) * w + x - x0]);
+}
+
+function inPoly(p, x, y) {
+  let c = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const [xi, yi] = p[i], [xj, yj] = p[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
 }
