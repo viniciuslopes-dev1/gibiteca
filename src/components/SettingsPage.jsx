@@ -3,7 +3,7 @@ import { getConfig, clearConfig } from '../lib/supabase.js';
 import { clearFileCache, storageEstimate, cachedIds } from '../lib/cache.js';
 import { useReaderSettings } from '../lib/settings.js';
 import { formatBytes } from '../lib/meta.js';
-import { isAdmin } from '../lib/admin.js';
+import { isAdmin } from '../lib/library.js';
 import { go } from '../App.jsx';
 import { ReaderSettingsBody } from './ReaderSettings.jsx';
 import { IconBack } from './icons.jsx';

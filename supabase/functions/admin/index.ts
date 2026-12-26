@@ -1,6 +1,6 @@
 // Cria contas de teste já confirmadas, com senha provisória: serve enquanto não há serviço de e-mail.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { serve, caller, rateLimit, Refused } from '../_shared/http.ts';
+import { serve, caller, ipOf, rateLimit, Refused } from '../_shared/http.ts';
 
 serve('admin', async (body, req) => {
   if (body.action !== 'criar_conta') throw new Refused('Ação inválida');
@@ -21,8 +21,7 @@ serve('admin', async (body, req) => {
   if (error?.code === 'email_exists') throw new Refused('Já existe uma conta com este e-mail.', 409, 'ja_existe');
   if (error?.code === 'weak_password') throw new Refused('Senha fraca. Use uma mais longa e menos comum.', 400, 'senha_fraca');
   if (error) throw error;
-  const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || null;
-  const note = await c.sb.rpc('admin_note_by', { p_admin: c.id, p_action: 'criar_conta', p_target: data.user.id, p_detail: {}, p_ip: ip });
-  if (note.error) throw note.error;
+  const note = await c.sb.rpc('admin_note_by', { p_admin: c.id, p_action: 'criar_conta', p_target: data.user.id, p_detail: {}, p_ip: ipOf(req) });
+  if (note.error) console.error('admin_note_by', note.error); // a conta já existe: quem pediu precisa saber
   return { ok: true, user_id: data.user.id };
 });

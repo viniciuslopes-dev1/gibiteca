@@ -1,7 +1,7 @@
 import { go } from '../App.jsx';
 
 // Conta bloqueada por um administrador. Dados, assinatura e exclusão continuam ao alcance da pessoa.
-export default function Blocked({ reason }) {
+export default function Blocked({ reason, onRetry }) {
   return (
     <main className="library settings-page">
       <div className="settings-body">
@@ -9,6 +9,7 @@ export default function Blocked({ reason }) {
           <h1 className="topbar-title">Sua conta está bloqueada</h1>
           {reason && <p>{reason}</p>}
           <p className="muted">A estante e a leitura ficam fechadas enquanto durar o bloqueio. Suas HQs continuam guardadas. Você ainda pode baixar seus dados, cuidar da assinatura e apagar a conta.</p>
+          <button className="btn block" onClick={onRetry}>Verificar de novo</button>
           <button className="btn block" onClick={() => go('/conta')}>Minha conta</button>
           <button className="btn block" onClick={() => go('/settings')}>Configurações</button>
         </section>

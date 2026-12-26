@@ -125,7 +125,9 @@ test('leitora bloqueada não vê a estante compartilhada', async () => {
 test('limite de espaço vale no envio', async () => {
   ok(await D.c.rpc('admin_set_quota', { p_user: B.id, p_quota: 5 }));
   assert.equal((await fn(B.c, 'r2', { action: 'put', comicId: crypto.randomUUID(), ext: 'pdf', size: 6 })).code, 'sem_espaco');
-  for (const q of [-1, null, 2 ** 50]) denied(await D.c.rpc('admin_set_quota', { p_user: B.id, p_quota: q }));
+  ok(await D.c.rpc('admin_set_quota', { p_user: B.id, p_quota: null }));
+  assert.equal(ok(await B.c.rpc('account_usage')).quota, null);
+  for (const q of [-1, 2 ** 50]) denied(await D.c.rpc('admin_set_quota', { p_user: B.id, p_quota: q }));
 });
 
 test('pedido: responde uma vez, a pessoa lê e os outros não', async () => {
@@ -145,7 +147,7 @@ test('dar e tirar administrador: vale na hora, sem ficar sem ninguém', async ()
   ok(await D.c.rpc('admin_set_admin', { p_user: B.id, p_admin: true }));
   ok(await B.c.rpc('admin_summary'));
   assert.match(denied(await D.c.rpc('admin_set_block', { p_user: B.id, p_blocked: true, p_reason: 'x' })).message, /administrador/);
-  assert.equal((await fn(B.c, 'conta', { action: 'delete' })).code, 'administrador');
+  assert.equal((await fn(B.c, 'conta', { action: 'delete' })).code, 'conta_do_catalogo');
   // os dois tentam se tirar ao mesmo tempo: sobra um
   const r = await Promise.all([D.c.rpc('admin_set_admin', { p_user: B.id, p_admin: false }), B.c.rpc('admin_set_admin', { p_user: DONO, p_admin: false })]);
   assert.equal(r.filter((x) => !x.error).length, 1);
@@ -197,4 +199,29 @@ test('catálogo: cliente não altera, administrador altera e fica no registro', 
   assert.equal(last.action, 'catalogo_editar'); assert.deepEqual(last.detail, { quantas: 1, titulos: [hq.title] });
   ok(await D.c.from('comics').update({ license: 'contrato' }).in('id', [hq.id])); // nada mudou: nada a registrar
   assert.equal(ok(await D.c.rpc('admin_log_page'))[0].id, last.id);
+});
+
+test('catálogo: administrador adiciona e apaga em lote; cliente não', async () => {
+  const mk = async (u, extra) => {
+    const comicId = crypto.randomUUID();
+    const r = await fn(u.c, 'r2', { action: 'put', comicId, ext: 'pdf', size: 7 });
+    await fetch(r.url, { method: 'PUT', body: new Uint8Array(7), headers: { 'Content-Type': r.contentType } });
+    assert.equal((await fn(u.c, 'r2', { action: 'confirm', comicId })).status, 200);
+    return { key: r.filePath, res: await u.c.from('comics').insert({ id: comicId, title: 'Lote ' + comicId, format: 'pdf', storage: 'r2', file_path: r.filePath, file_size: 7, ...extra }).select() };
+  };
+  denied((await mk(A, { in_catalog: true })).res);
+  const made = [await mk(D, { in_catalog: true }), await mk(D, { in_catalog: true })];
+  made.forEach((m) => ok(m.res));
+  assert.equal(ok(await D.c.rpc('admin_log_page'))[0].action, 'catalogo_adicionar');
+  const keys = made.map((m) => m.key);
+  assert.equal((await fn(A.c, 'r2', { action: 'get', keys })).status, 200);
+  assert.equal((await fn(A.c, 'r2', { action: 'delete', keys })).status, 403);
+  // um segundo administrador apaga o que o primeiro enviou
+  ok(await D.c.rpc('admin_set_admin', { p_user: B.id, p_admin: true }));
+  const r = await fn(B.c, 'r2', { action: 'delete', keys });
+  assert.equal(r.status, 200); assert.equal(r.deleted, 2);
+  const [last] = ok(await D.c.rpc('admin_log_page'));
+  assert.equal(last.action, 'catalogo_apagar'); assert.equal(last.detail.quantas, 2); assert.equal(last.admin_email, B.email);
+  assert.deepEqual(ok(await service.from('comics').select('id').in('file_path', keys)), []);
+  ok(await D.c.rpc('admin_set_admin', { p_user: B.id, p_admin: false }));
 });

@@ -234,12 +234,13 @@ begin
     case when p_blocked then jsonb_build_object('motivo', v_reason) else '{}' end);
 end $$;
 
+-- nulo = sem limite
 create function public.admin_set_quota(p_user uuid, p_quota bigint)
 returns void language plpgsql security definer set search_path = '' as $$
 declare v_old bigint;
 begin
   perform public.admin_guard(true);
-  if p_quota is null or p_quota < 0 or p_quota > 1024::bigint ^ 4 then raise exception 'O limite vai de 0 a 1.024 GB.'; end if;
+  if p_quota < 0 or p_quota > 1024::bigint ^ 4 then raise exception 'O limite vai de 0 a 1.024 GB.'; end if;
   select quota_bytes into v_old from public.accounts where user_id = p_user for update;
   if not found then raise exception 'Conta não encontrada.'; end if;
   if v_old is not distinct from p_quota then return; end if;

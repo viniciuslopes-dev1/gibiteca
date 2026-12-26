@@ -1,6 +1,6 @@
 // Envio, leitura e exclusão dos arquivos das HQs no Cloudflare R2.
 // O navegador só recebe links temporários, sempre dentro da pasta de quem pediu.
-import { serve, caller, rateLimit, Refused, type Caller } from '../_shared/http.ts';
+import { serve, caller, ipOf, rateLimit, Refused, type Caller } from '../_shared/http.ts';
 import * as r2 from '../_shared/r2.ts';
 import { sweep } from '../_shared/cleanup.ts';
 
@@ -112,7 +112,7 @@ async function get(c: Caller, body: Record<string, unknown>) {
 
 // Tira a HQ da estante e apaga o arquivo e a capa. A linha em uploads fica como "released" até
 // a faxina: se algo falhar no meio, ou um envio antigo chegar depois, ela apaga de novo.
-async function del(c: Caller, body: Record<string, unknown>) {
+async function del(c: Caller, body: Record<string, unknown>, ip: string | null) {
   const adm = await isAdmin(c);
   const keys = await keysOf(c, body.keys, [c.id], adm);
   if (!adm) {
@@ -120,12 +120,28 @@ async function del(c: Caller, body: Record<string, unknown>) {
     if (error) throw error;
     if (count) throw denied();
   }
+  // para na primeira falha e diz quantas já foram: o que saiu da estante não volta
+  const gone: { title: string; in_catalog: boolean }[] = [];
+  let failure: unknown = null;
   for (const key of keys) {
-    const row = await c.sb.from('comics').delete().eq('file_path', key);
-    if (row.error) throw row.error;
-    await release(c, key);
+    try {
+      const row = await c.sb.from('comics').delete().eq('file_path', key).select('title, in_catalog');
+      if (row.error) throw row.error;
+      gone.push(...row.data);
+      await release(c, key);
+    } catch (e) { failure = e; break; }
   }
-  return { ok: true };
+  const catalog = gone.filter((g) => g.in_catalog);
+  if (catalog.length) {
+    const { error } = await c.sb.rpc('admin_note_by', { p_admin: c.id, p_action: 'catalogo_apagar', p_target: null, p_ip: ip,
+      p_detail: { quantas: catalog.length, titulos: catalog.slice(0, 3).map((g) => g.title) } });
+    if (error) console.error('admin_note_by', error);
+  }
+  if (failure) {
+    if (!gone.length) throw failure;
+    console.error('delete', failure);
+  }
+  return { ok: !failure, deleted: gone.length };
 }
 
 // a chave já foi conferida por quem chama
@@ -157,7 +173,7 @@ async function refuseBlocked(c: Caller) {
   if (data?.blocked_at) throw new Refused('Sua conta está bloqueada.', 403, 'conta_bloqueada');
 }
 
-const actions: Record<string, (c: Caller, body: Record<string, unknown>) => Promise<unknown>> = { put, confirm, cancel, get, delete: del };
+const actions: Record<string, (c: Caller, body: Record<string, unknown>, ip: string | null) => Promise<unknown>> = { put, confirm, cancel, get, delete: del };
 
 serve('r2', async (body, req) => {
   if (body.action === 'status') return { configured: r2.configured }; // usado por versões antigas do app
@@ -166,7 +182,7 @@ serve('r2', async (body, req) => {
   if (!run) throw new Refused('Ação inválida');
   const c = await caller(req);
   if (['put', 'confirm', 'get'].includes(body.action as string)) await refuseBlocked(c);
-  const out = await run(c, body);
+  const out = await run(c, body, ipOf(req));
   // @ts-ignore EdgeRuntime existe no Supabase
   if (body.action === 'put') globalThis.EdgeRuntime?.waitUntil(sweep(c.sb).catch((e) => console.error('sweep', e)));
   return out;

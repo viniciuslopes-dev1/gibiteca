@@ -30,20 +30,26 @@ export const createTestAccount = (email, password) => callFunction('admin', { ac
 
 // ---------- catálogo ----------
 export const catalog = async () => (await listComics()).filter((c) => c.in_catalog);
-// Em lotes: devolve quantas foram, mesmo que pare no meio
+// Em lotes de 50. Cada lote diz quantas foram; se parar no meio, o erro conta a verdade.
 async function inBatches(list, run) {
-  let done = 0;
-  try {
-    for (let i = 0; i < list.length; i += 50) { const part = list.slice(i, i + 50); await run(part); done += part.length; }
-  } catch (e) { throw Object.assign(new Error(done ? `Parou em ${done} de ${list.length}. Toque de novo para continuar.` : e.fromServer ? e.message : 'Não deu certo. Confira sua internet e tente de novo.'), { done }); }
+  let done = 0, why = null;
+  for (let i = 0; i < list.length && !why; i += 50) {
+    const part = list.slice(i, i + 50);
+    try { const n = await run(part); done += n; if (n < part.length) why = new Error(); } catch (e) { why = e; }
+  }
+  if (!why) return;
+  if (done) throw new Error(`Parou em ${done} de ${list.length}. Confira a lista e tente de novo com as que faltam.`);
+  throw new Error(why.fromServer ? why.message : 'Nada mudou. Confira sua internet e tente de novo.');
 }
 export const setLicense = (list, license, note) => inBatches(list, async (part) => {
-  const { error } = await sb().from('comics').update({ license, license_note: note || null }).in('id', part.map((c) => c.id));
+  const { data, error } = await sb().from('comics').update({ license, license_note: note || null }).in('id', part.map((c) => c.id)).select('id');
   if (error) throw error;
+  return data.length;
 });
 export const deleteFromCatalog = (list) => inBatches(list, async (part) => {
-  await callFunction('r2', { action: 'delete', keys: part.map((c) => c.file_path) });
-  await Promise.all(part.map((c) => removeCachedFile(c.id).catch(() => {})));
+  const { deleted } = await callFunction('r2', { action: 'delete', keys: part.map((c) => c.file_path) });
+  if (deleted === part.length) await Promise.all(part.map((c) => removeCachedFile(c.id).catch(() => {})));
+  return deleted;
 });
 export const LICENSES = { sem_licenca: 'Sem licença', contrato: 'Com contrato', dominio_publico: 'Domínio público', propria: 'Obra própria' };
 

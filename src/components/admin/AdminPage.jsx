@@ -4,6 +4,7 @@ import { signIn } from '../../lib/account.js';
 import { formatBytes } from '../../lib/meta.js';
 import { go } from '../../App.jsx';
 import ComicSheet from '../ComicSheet.jsx';
+import UploadSheet from '../UploadSheet.jsx';
 import { IconBack } from '../icons.jsx';
 import './admin.css';
 
@@ -211,9 +212,10 @@ function Client({ id, email }) {
   const [version, setVersion] = useState(0);
   const [reason, setReason] = useState('');
   const [quota, setQuota] = useState('');
+  const [noLimit, setNoLimit] = useState(false);
   const load = useCallback(() => {
     setErr(null);
-    api.client(id).then((r) => { setC(r); setQuota(r.quota_bytes === null ? '' : String(+(r.quota_bytes / 1024 ** 3).toFixed(1))); setVersion((v) => v + 1); }).catch((e) => setErr(e.message));
+    api.client(id).then((r) => { setC(r); setNoLimit(r.quota_bytes === null); setQuota(r.quota_bytes === null ? '' : String(+(r.quota_bytes / 1024 ** 3).toFixed(1))); setVersion((v) => v + 1); }).catch((e) => setErr(e.message));
   }, [id]);
   useEffect(load, [load]);
   if (err) return <Failed text={err} onRetry={load} />;
@@ -257,9 +259,10 @@ function Client({ id, email }) {
         <h3>Espaço</h3>
         <p className="muted">{formatBytes(c.used)} {c.quota_bytes === null ? 'usados, sem limite' : `de ${formatBytes(c.quota_bytes)}`} · {c.files} {c.files === 1 ? 'arquivo' : 'arquivos'}</p>
         <Change email={email} label="Mudar o limite" confirmLabel="Salvar limite" onDone={load}
-          act={() => api.setQuota(id, Math.round(Number(quota) * 1024 ** 3))}>
+          act={() => api.setQuota(id, noLimit ? null : Math.round(Number(quota) * 1024 ** 3))}>
+          <label className="check"><input type="checkbox" checked={noLimit} onChange={(e) => setNoLimit(e.target.checked)} /> Sem limite</label>
           <label htmlFor="quota">Limite em GB</label>
-          <input id="quota" className="field" type="number" inputMode="decimal" min="0" max="1024" step="any" value={quota} onChange={(e) => setQuota(e.target.value)} required />
+          <input id="quota" className="field" type="number" inputMode="decimal" min="0" max="1024" step="any" value={noLimit ? '' : quota} disabled={noLimit} onChange={(e) => setQuota(e.target.value)} required />
           <p className="muted small">Baixar o limite não apaga nada: só impede novos envios.</p>
         </Change>
       </section>
@@ -313,6 +316,7 @@ function Catalog() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   const [sheet, setSheet] = useState(null);
+  const [adding, setAdding] = useState(false);
   const load = useCallback(() => { setErr(null); return api.catalog().then(setAll).catch(() => setErr('Não deu para carregar o catálogo.')); }, []);
   useEffect(() => { load(); }, [load]);
   const shown = useMemo(() => {
@@ -337,6 +341,7 @@ function Catalog() {
     <>
       <p>{all.length} {all.length === 1 ? 'HQ' : 'HQs'} no catálogo. Todas as contas leem; só administradores mudam.</p>
       {without > 0 && <p className="card-box">{without} sem licença para distribuir. Apague ou regularize antes de abrir o cadastro ao público ou cobrar mensalidade.</p>}
+      <button className="btn block" onClick={() => setAdding(true)}>Adicionar HQs ao catálogo</button>
       <input className="field" type="search" aria-label="Buscar no catálogo" placeholder="Buscar por título, série ou coleção" value={text} onChange={(e) => { setText(e.target.value); setLimit(100); }} />
       <select className="field" aria-label="Direito de distribuição" value={license} onChange={(e) => { setLicense(e.target.value); setLimit(100); }}>
         <option value="">Todos os direitos</option>
@@ -380,7 +385,7 @@ function Catalog() {
           )}
         </section>
       )}
-      {!shown.length && <p className="muted center pad">{all.length ? 'Nenhuma HQ encontrada.' : 'O catálogo está vazio. Adicione HQs pelo botão + da estante.'}</p>}
+      {!shown.length && <p className="muted center pad">{all.length ? 'Nenhuma HQ encontrada.' : 'O catálogo está vazio.'}</p>}
       <ul className="admin-list">
         {shown.slice(0, limit).map((c) => (
           <li key={c.id} className="admin-pick">
@@ -395,6 +400,7 @@ function Catalog() {
         ))}
       </ul>
       {shown.length > limit && <button className="btn block" onClick={() => setLimit(limit + 100)}>Mostrar mais</button>}
+      {adding && <UploadSheet extra={{ in_catalog: true }} onClose={() => setAdding(false)} onUploaded={load} />}
       {sheet && <ComicSheet comic={sheet} offline={false} onClose={() => setSheet(null)} onOfflineChange={() => {}} onChanged={(c, gone) => { if (gone) setSheet(null); else setSheet(c); load(); }} />}
     </>
   );
@@ -418,6 +424,7 @@ function Requests({ email }) {
     </>
   );
 }
+const mailTo = (r, body) => `mailto:${encodeURIComponent(r.email)}?subject=${encodeURIComponent('HQverso: resposta ao pedido ' + r.protocolo)}&body=${encodeURIComponent(body)}`;
 function Request({ r, email, onDone }) {
   const [text, setText] = useState('');
   return (
@@ -426,14 +433,14 @@ function Request({ r, email, onDone }) {
       <p className={r.atrasado ? 'err' : 'muted'}>{r.respondido_em ? `Respondido em ${fmtDay(r.respondido_em)}` : `${r.atrasado ? 'Fora do prazo: era' : 'Responder'} até ${fmtDay(r.prazo)}`}</p>
       <p className="muted small">{r.email} · protocolo {r.protocolo} · {fmtTime(r.criado_em)}</p>
       {r.mensagem && <p className="admin-text">{r.mensagem}</p>}
-      {r.resposta && <><h4>Resposta</h4><p className="admin-text">{r.resposta}</p></>}
+      {r.resposta && <><h4>Resposta</h4><p className="admin-text">{r.resposta}</p><p><a href={mailTo(r, r.resposta)}>Mandar por e-mail</a></p></>}
       {r.conta_existe ? <button className="btn ghost block" onClick={() => go('/admin/cliente/' + r.user_id)}>Ver a conta</button> : <p className="muted small">A conta já foi apagada.</p>}
       {!r.respondido_em && (
         <Change email={email} label="Responder" confirmLabel="Registrar resposta" act={() => api.answerRequest(r.id, text)} onDone={onDone}>
           <label htmlFor={'resp-' + r.id}>Resposta</label>
           <textarea id={'resp-' + r.id} className="field" rows={5} maxLength={5000} value={text} onChange={(e) => setText(e.target.value)} required />
           <p className="muted small">{r.conta_existe ? 'A pessoa lê a resposta no app, em Seus dados. O app não envia e-mail: ' : 'Sem a conta, a pessoa não vê a resposta no app: '}
-            <a href={`mailto:${encodeURIComponent(r.email)}?subject=${encodeURIComponent('HQverso: resposta ao pedido ' + r.protocolo)}&body=${encodeURIComponent(text)}`}>mande também por e-mail</a>. Depois de registrada, a resposta não muda.</p>
+            <a href={mailTo(r, text)}>mande também por e-mail</a>. Depois de registrada, a resposta não muda.</p>
         </Change>
       )}
     </li>

@@ -49,6 +49,8 @@ export async function sweep(sb: Admin) {
   const { data: stale } = await sb.from('uploads').select('user_id, comic_id, object_key').neq('status', 'stored').lt('created_at', ago(26 * HOUR)).limit(20);
   for (const u of stale || []) {
     await r2.remove(u.object_key);
+    const cover = await sb.storage.from(BUCKET).remove([u.object_key.replace(/[^/]+$/, 'cover.jpg')]);
+    if (cover.error) throw cover.error;
     await sb.from('uploads').delete().match({ user_id: u.user_id, comic_id: u.comic_id }).neq('status', 'stored');
   }
 }

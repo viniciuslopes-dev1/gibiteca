@@ -34,7 +34,6 @@ serve('conta', async (body, req) => {
   if (Date.now() / 1000 - lastLogin(c.token) > RECENT) throw new Refused('Digite sua senha de novo para apagar a conta.', 401, 'login_antigo');
   if (await keepsCatalog(c)) throw new Refused('Esta conta administra o catálogo e não pode ser apagada pelo app.', 409, 'conta_do_catalogo');
   if (await sharesShelf(c)) throw new Refused('Outra pessoa lê a sua estante. Encerre o compartilhamento antes de apagar a conta.', 409, 'estante_compartilhada');
-  if (await isAdmin(c)) throw new Refused('Esta conta é de administrador. Tire o acesso de administrador antes de apagar.', 409, 'administrador');
   await cancelSubscription(c);
   const { data, error } = await c.sb.rpc('start_account_deletion', { p_user: c.id });
   if (error) throw error;
@@ -56,11 +55,4 @@ async function sharesShelf(c: Caller) {
   const { count, error } = await c.sb.from('library_members').select('*', { count: 'exact', head: true }).eq('owner_id', c.id);
   if (error) throw error;
   return !!count;
-}
-
-// Sem isto, o último administrador poderia apagar a conta e ninguém mais entraria no painel
-async function isAdmin(c: Caller) {
-  const { data, error } = await c.sb.from('admins').select('user_id').eq('user_id', c.id).maybeSingle();
-  if (error) throw error;
-  return !!data;
 }

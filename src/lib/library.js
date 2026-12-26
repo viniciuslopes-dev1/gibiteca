@@ -170,7 +170,8 @@ const SAFE_EXT = new Set(['cbz', 'cbr', 'cb7', 'cbt', 'pdf', 'zip', 'rar', '7z',
 
 // Envia uma HQ: lê, gera capa, conta páginas, sobe arquivo e capa, cria o registro.
 // O servidor reserva o espaço antes do envio e confere o tamanho depois.
-export async function uploadComic(file, onStep) {
+// "extra" acrescenta campos à HQ (o administrador envia direto para o catálogo).
+export async function uploadComic(file, onStep, extra = {}) {
   onStep?.({ step: 'Lendo arquivo…', progress: 0 });
   const format = await sniffFormat(file, file.name);
   if (!format) throw new Error('Formato não suportado');
@@ -194,7 +195,7 @@ export async function uploadComic(file, onStep) {
     const meta = parseFileName(file.name);
     const { data, error } = await sb().from('comics').insert({
       id, title: meta.title, series: meta.series, issue: meta.issue, year: meta.year,
-      format, storage: 'r2', file_path: filePath, cover_path: coverPath, file_size: file.size, page_count: pageCount,
+      format, storage: 'r2', file_path: filePath, cover_path: coverPath, file_size: file.size, page_count: pageCount, ...extra,
     }).select().single();
     if (error) throw error;
     await setCachedFile(id, file);

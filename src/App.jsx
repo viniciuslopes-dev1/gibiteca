@@ -56,7 +56,8 @@ export default function App() {
     const look = () => { if (document.visibilityState === 'visible') blockStatus(uid).then((b) => on && setBlock(b)).catch(() => {}); };
     look();
     document.addEventListener('visibilitychange', look);
-    return () => { on = false; document.removeEventListener('visibilitychange', look); };
+    addEventListener('online', look);
+    return () => { on = false; document.removeEventListener('visibilitychange', look); removeEventListener('online', look); };
   }, [uid]);
 
   if (!configured) return <SetupPage onDone={() => setConfigured(true)} />;
@@ -66,7 +67,7 @@ export default function App() {
 
   if (route === '/conta') return <AccountPage session={session} />;
   if (route.startsWith('/settings')) return <SettingsPage session={session} />;
-  if (block) return <Blocked reason={block.reason} />;
+  if (block) return <Blocked reason={block.reason} onRetry={() => blockStatus(uid).then(setBlock).catch(() => {})} />;
   if (/^\/admin(\/|$)/.test(route)) return <Suspense fallback={<div className="splash"><div className="spinner" /></div>}><AdminPage session={session} route={route} /></Suspense>;
   const readMatch = route.match(/^\/read\/([\w-]+)/);
   if (readMatch) return <Reader key={readMatch[1]} comicId={readMatch[1]} />;
