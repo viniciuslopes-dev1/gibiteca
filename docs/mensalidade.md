@@ -4,7 +4,7 @@ A cobrança passa pelo Asaas (cartão e Pix, com Pix Automático quando a conta 
 
 | Peça | Onde |
 |---|---|
-| Tabelas, bloqueio e `my_billing()` | `supabase/migrations/20261226171000_mensalidade.sql` |
+| Tabelas, bloqueio e `my_billing()` | `supabase/migrations/20261226180000_mensalidade.sql` |
 | Regras (assinar, cancelar, reembolsar, atraso) | `supabase/functions/_shared/billing.js` |
 | Ações do cliente | Edge Function `assinatura` |
 | Avisos do Asaas | Edge Function `asaas-webhook` (publicar com `verify_jwt = false`) |
@@ -18,7 +18,7 @@ O bloqueio de envio está em `reserve_upload` (contas de clientes), que chama `h
 2. No Supabase, em Edge Functions → Secrets: `ASAAS_API_KEY` (a chave) e `ASAAS_WEBHOOK_TOKEN` (32 a 255 caracteres aleatórios, diferente da chave).
 3. Aplicar a migração e publicar as duas funções.
 4. No Asaas, criar o webhook para `https://<projeto>.supabase.co/functions/v1/asaas-webhook`, envio sequencial, com o mesmo token e os eventos de cobranças e assinaturas.
-5. `insert into billing_exempt (user_id) select id from auth.users where email = '…';` e `update billing_settings set mode = 'test';`
+5. `update billing_settings set mode = 'test';` Só as contas isentas, como a do administrador, veem a tela.
 
 ## Conferir no sandbox antes de cobrar de verdade
 
@@ -30,7 +30,7 @@ O bloqueio de envio está em `reserve_upload` (contas de clientes), que chama `h
 ## Antes de `mode = 'on'`
 
 - A função `assinatura` precisa estar publicada: sem ela, apagar a conta não cancela a cobrança.
-- As contas que usam a estante pessoal precisam estar em `billing_exempt`, senão perdem o envio de HQs.
+- Administradores e contas da cópia pessoal (`accounts.app = 'copia'`) já são isentos. Outras exceções vão em `billing_exempt`.
 
 ## Ajustes
 

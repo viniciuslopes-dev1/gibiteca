@@ -3,7 +3,7 @@ export function createRepo(db) {
   const ok = ({ data, error }) => { if (error) throw new Error(`Banco: ${error.message}`); return data; };
   return {
     settings: async () => ok(await db.from('billing_settings').select('*').single()),
-    isExempt: async (uid) => !!ok(await db.from('billing_exempt').select('user_id').eq('user_id', uid).maybeSingle()),
+    isExempt: async (uid) => ok(await db.rpc('billing_is_exempt', { uid })),
     subscriptions: async (uid, env) => {
       let q = db.from('subscriptions').select('*').eq('user_id', uid);
       if (env) q = q.eq('environment', env);

@@ -9,11 +9,17 @@ create table auth.users (id uuid primary key, email text);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
 grant usage on schema auth, public to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role; -- como no Supabase
+-- o que as migrações das contas e do catálogo já criaram
+create table accounts (user_id uuid primary key references auth.users (id) on delete cascade, app text not null default 'venda');
+create table admins (user_id uuid primary key references auth.users (id) on delete cascade);
 
-\ir ../migrations/20261226171000_mensalidade.sql
-\ir ../migrations/20261226171000_mensalidade.sql
+\ir ../migrations/20261226180000_mensalidade.sql
+\ir ../migrations/20261226180000_mensalidade.sql
 
 insert into auth.users values ('00000000-0000-0000-0000-00000000000a'), ('00000000-0000-0000-0000-00000000000b'), ('00000000-0000-0000-0000-00000000000c');
+insert into auth.users values ('00000000-0000-0000-0000-00000000000d'), ('00000000-0000-0000-0000-00000000000e');
+insert into admins values ('00000000-0000-0000-0000-00000000000d');
+insert into accounts values ('00000000-0000-0000-0000-00000000000a', 'venda'), ('00000000-0000-0000-0000-00000000000e', 'copia');
 insert into billing_exempt values ('00000000-0000-0000-0000-00000000000c');
 create function pg_temp.up(c text) returns boolean language sql as $$ select has_active_subscription(('00000000-0000-0000-0000-00000000000' || c)::uuid) $$;
 create function pg_temp.sub(st text, ends interval, canceled boolean default false, refund boolean default false) returns void language sql as $$
@@ -28,6 +34,8 @@ do $$ begin
   update billing_settings set mode = 'on';
   assert not pg_temp.up('a'), 'ligada: sem assinatura bloqueia';
   assert pg_temp.up('c'), 'conta liberada passa';
+  assert pg_temp.up('d'), 'administrador passa';
+  assert pg_temp.up('e'), 'cópia pessoal passa';
   assert not has_active_subscription(null), 'sem usuário bloqueia';
   perform pg_temp.sub('active', '5 days');               assert pg_temp.up('a'), 'em dia';
   perform pg_temp.sub('past_due', '-6 days');            assert pg_temp.up('a'), 'dentro da tolerância';

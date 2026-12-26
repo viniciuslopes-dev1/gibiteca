@@ -9,8 +9,13 @@ const PAY_STATUS = {
   AWAITING_RISK_ANALYSIS: 'Em análise', DELETED: 'Cancelada',
 };
 
-// Seção "Assinatura" da conta. Some sozinha enquanto a cobrança está desligada.
+// Seção "Assinatura" da conta. Some sozinha enquanto a cobrança está desligada, e não existe na cópia pessoal.
+const IS_COPY = import.meta.env.VITE_APP === 'copia';
 export default function SubscriptionSection() {
+  return IS_COPY ? null : <Subscription />;
+}
+
+function Subscription() {
   const [b, setB] = useState(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);

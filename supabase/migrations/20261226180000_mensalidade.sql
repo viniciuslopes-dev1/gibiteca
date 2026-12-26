@@ -6,7 +6,7 @@ create table if not exists public.billing_settings (
   id           boolean primary key default true check (id),            -- uma linha só
   mode         text not null default 'off' check (mode in ('off', 'test', 'on')),
   -- off:  ninguém vê a mensalidade e ninguém é bloqueado
-  -- test: só quem está em billing_exempt vê e testa (dinheiro de mentira); ninguém é bloqueado
+  -- test: só as contas liberadas veem e testam (dinheiro de mentira); ninguém é bloqueado
   -- on:   cobrança real, e quem não paga perde o envio de HQs
   price_cents  int  not null default 2490 check (price_cents between 500 and 100000),
   grace_days   int  not null default 7 check (grace_days between 0 and 60),   -- tolerância depois do vencimento
@@ -23,6 +23,17 @@ create table if not exists public.billing_exempt (
   created_at timestamptz not null default now()
 );
 alter table public.billing_exempt enable row level security;
+
+-- Quem não paga: administradores, a cópia de uso pessoal (accounts.app = 'copia') e quem está na lista.
+-- to_jsonb: a coluna app chega em outra migração, e sem ela ninguém é da cópia.
+create or replace function public.billing_is_exempt(uid uuid)
+returns boolean language sql stable security definer set search_path to '' as $$
+  select exists (select 1 from public.billing_exempt e where e.user_id = uid)
+    or exists (select 1 from public.admins a where a.user_id = uid)
+    or exists (select 1 from public.accounts a where a.user_id = uid and to_jsonb(a) ->> 'app' = 'copia')
+$$;
+revoke all on function public.billing_is_exempt(uuid) from public, anon, authenticated;
+grant execute on function public.billing_is_exempt(uuid) to service_role;
 
 -- 3) Assinaturas --------------------------------------------------------------
 -- Ao apagar a conta, user_id vira nulo e o registro da cobrança fica. Aqui não há nome nem CPF,
@@ -104,7 +115,7 @@ $$;
 create or replace function public.has_active_subscription(uid uuid)
 returns boolean language sql stable security definer set search_path to '' as $$
   select coalesce((select b.mode from public.billing_settings b), 'off') <> 'on'
-    or exists (select 1 from public.billing_exempt e where e.user_id = uid)
+    or public.billing_is_exempt(uid)
     or public.subscription_is_current(uid, 'on')
 $$;
 
@@ -113,7 +124,7 @@ create or replace function public.my_billing()
 returns jsonb language sql stable security definer set search_path to '' as $$
   with me as (select auth.uid() as uid),
   cfg as (select * from public.billing_settings),
-  ex as (select exists (select 1 from public.billing_exempt e, me where e.user_id = me.uid) as v),
+  ex as (select public.billing_is_exempt(me.uid) as v from me),
   -- quem tem assinatura real em aberto ou reembolso pendente sempre vê a tela, mesmo com a cobrança desligada
   live as (select exists (select 1 from public.subscriptions s, me where s.user_id = me.uid and s.environment = 'on'
     and (s.status in ('pending', 'active', 'past_due') or (s.refund_requested_at is not null and s.status <> 'refunded'))) as v),
