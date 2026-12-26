@@ -97,8 +97,7 @@ export async function updateComic(id, patch, current) {
 }
 
 export async function deleteComic(comic) {
-  await r2('delete', { keys: [comic.file_path] });
-  if (comic.cover_path) await sb().storage.from(BUCKET).remove([comic.cover_path]);
+  await r2('delete', { keys: [comic.file_path] }); // apaga o arquivo e a capa
   const { error } = await sb().from('comics').delete().eq('id', comic.id);
   if (error) throw error;
   await removeCachedFile(comic.id);
@@ -191,7 +190,6 @@ export async function uploadComic(file, onStep) {
   } catch (e) {
     // devolve o espaço reservado; se nem isso der, o servidor solta a reserva em um dia
     await r2('delete', { keys: [filePath] }).catch(() => {});
-    await sb().storage.from(BUCKET).remove([coverPath]).catch(() => {});
     throw e;
   }
 }

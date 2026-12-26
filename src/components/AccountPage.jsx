@@ -105,9 +105,9 @@ function EmailSection({ email }) {
       )}
       {step === 'codes' && (
         <form onSubmit={confirm}>
-          <p className="muted small">Enviamos um código para cada endereço.</p>
-          {!oldDone && <CodeField label={`Código de ${email}`} value={codes.old} onChange={(v) => setCodes({ ...codes, old: v })} />}
-          <CodeField label={`Código de ${target}`} value={codes.new} onChange={(v) => setCodes({ ...codes, new: v })} />
+          <p className="muted small">Enviamos um código para {email} e outro para {target}.</p>
+          {!oldDone && <CodeField label="Código do e-mail atual" value={codes.old} onChange={(v) => setCodes({ ...codes, old: v })} />}
+          <CodeField label="Código do e-mail novo" value={codes.new} onChange={(v) => setCodes({ ...codes, new: v })} />
           <Buttons busy={busy} label="Confirmar troca" onCancel={() => setStep('idle')} />
         </form>
       )}
@@ -192,7 +192,7 @@ function DeleteSection({ email }) {
         </>
       ) : (
         <form onSubmit={submit}>
-          <p>Apaga as HQs que você enviou, as capas, o progresso de leitura, os ajustes dos balões e o login. Se houver assinatura, ela é cancelada. <b>Não dá para desfazer.</b></p>
+          <p>Apaga as HQs que você enviou, as capas, o progresso de leitura, os ajustes dos balões e o login. Se houver assinatura, ela é cancelada. <b>Não dá para desfazer.</b> Fica só o que a lei manda guardar.</p>
           <p className="muted small">Quer guardar algo? Baixe seus dados e salve seus arquivos antes.</p>
           <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} required /> Entendi que vou perder tudo</label>
           <Password label="Sua senha" value={password} onChange={setPassword} />

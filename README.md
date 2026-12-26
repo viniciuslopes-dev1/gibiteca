@@ -53,6 +53,23 @@ No Supabase, em Authentication → URL Configuration, coloque a URL publicada em
 
 Abra o endereço publicado no **Safari** → botão **Compartilhar** → **Adicionar à Tela de Início**.
 
+## Contas de clientes
+
+- **Cadastro:** fechado até `app_config.signup_open` virar `true`. Enquanto isso, só entram os e-mails de `signup_allowlist`. Quem decide é o gatilho em `auth.users`, não o app.
+- **Isolamento:** cada cliente só lê e grava as próprias linhas e arquivos. `library_members` dá leitura da estante de outra conta e só o servidor escreve nela.
+- **Espaço:** `accounts.quota_bytes` (20 GB por padrão em `app_config`; nulo = sem limite). A função `r2` reserva o espaço antes de assinar o envio e confere o tamanho no R2 depois.
+- **Apagar a conta:** a função `conta` cancela a assinatura, apaga R2, capas, linhas e login. Uma exclusão interrompida é terminada sozinha nos envios seguintes de qualquer cliente.
+- **Dados do cliente em tabela nova:** inclua a tabela em `EXPORT_TABLES` (`src/lib/account.js`).
+
+Para abrir ao público, no painel do Supabase:
+
+1. Authentication → SMTP: um serviço de e-mail próprio. O padrão do Supabase só entrega para a equipe do projeto.
+2. Authentication → Email Templates: cole os arquivos de `supabase/templates/`. O app pede o código (`{{ .Token }}`), porque no iPhone o link abre fora do app instalado.
+3. Authentication → URL Configuration: o endereço publicado em Site URL.
+4. Authentication → Providers → Email: "Confirm email" e "Secure email change" ligados, senha mínima de 10.
+
+Testes contra um Supabase local (precisa de Docker): `tests/integration/up.sh && npm run test:integration`.
+
 ## Cloudflare R2
 
 1. Na Cloudflare, ative o R2 e crie o bucket `gibiteca`.

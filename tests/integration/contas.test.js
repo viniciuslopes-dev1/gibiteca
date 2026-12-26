@@ -239,6 +239,14 @@ test('apagar a conta leva arquivos, capas, linhas e login, e não toca nos outro
   assert.ok(ok(await admin.from('account_deletions').select('*').eq('user_id', u.id).single()).completed_at);
 });
 
+test('se a assinatura não puder ser cancelada, a conta fica como estava', async () => {
+  const u = await newClient('presa');
+  const hq = await upload(u, 10);
+  assert.equal((await fn(u.c, 'conta', { action: 'delete' })).code, 'assinatura');
+  assert.ok((await r2Keys()).includes(hq.key));
+  await upload(u, 10); // continua podendo enviar
+});
+
 test('estante compartilhada não é apagada por engano; conta em exclusão não envia', async () => {
   const c = client();
   ok(await c.auth.signInWithPassword({ email: 'dono@teste.local', password: 'senha-de-teste-1' }));

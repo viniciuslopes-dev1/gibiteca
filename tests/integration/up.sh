@@ -13,6 +13,7 @@ mkdir -p supabase/migrations
 cp "$repo/tests/integration/baseline.sql" supabase/migrations/20261220000000_baseline.sql
 cp "$repo"/supabase/migrations/*.sql supabase/migrations/
 cp -r "$repo/supabase/functions" "$repo/supabase/templates" supabase/
+cp -r "$repo"/tests/integration/functions/* supabase/functions/
 cat > supabase/functions/.env <<ENV
 R2_ENDPOINT=http://172.17.0.1:59000
 R2_ACCESS_KEY_ID=chave-de-teste

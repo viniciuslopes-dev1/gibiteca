@@ -53,7 +53,7 @@ export async function caller(req: Request): Promise<Caller> {
 export async function rateLimit(c: Caller, action: string, max: number, seconds: number) {
   const { data, error } = await c.sb.rpc('rate_limit_hit', { p_user: c.id, p_action: action, p_max: max, p_window_seconds: seconds });
   if (error) { if (error.code !== 'PGRST202') console.error('rate_limit_hit', error); return; }
-  if (data === false) throw new Refused('Muitas tentativas. Espere um pouco e tente de novo.', 429, 'muitas_tentativas');
+  if (data !== true) throw new Refused('Muitas tentativas. Espere um pouco e tente de novo.', 429, 'muitas_tentativas');
 }
 
 export async function logEvent(c: Caller, event: string, req: Request) {

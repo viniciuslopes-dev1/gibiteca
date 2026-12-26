@@ -91,6 +91,8 @@ async function del(c: Caller, body: Record<string, unknown>) {
   const keys = keysOf(body.keys, [c.id]);
   for (const key of keys) {
     await r2.remove(key);
+    const cover = await c.sb.storage.from('comics').remove([key.replace(/[^/]+$/, 'cover.jpg')]);
+    if (cover.error) throw cover.error;
     const { error } = await c.sb.from('uploads').delete().match({ user_id: c.id, object_key: key });
     if (error) throw error;
   }

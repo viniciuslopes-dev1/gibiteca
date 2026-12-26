@@ -45,3 +45,5 @@ policy = "per_worker"
 verify_jwt = true
 [functions.conta]
 verify_jwt = true
+[functions.assinatura]
+verify_jwt = true
