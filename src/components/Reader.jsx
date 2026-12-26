@@ -4,6 +4,7 @@ import { getCachedFile, getMisc, setMisc } from '../lib/cache.js';
 import { openBook } from '../lib/formats.js';
 import { getBubbles } from '../lib/bubbles.js';
 import { bubbleSteps } from '../lib/readingOrder.js';
+import { sharpJob, planSharp, closeSharp } from '../lib/sharp.js';
 import { panelZoom, nextPanel } from '../lib/panelView.js';
 import { useReaderSettings } from '../lib/settings.js';
 import { neighbors } from '../lib/neighbors.js';
@@ -192,6 +193,8 @@ export default function Reader({ comicId }) {
   const [bubbleBusy, setBubbleBusy] = useState(false);
   const [peek, setPeek] = useState(null); // balão ampliado por toque, fora do modo balão
   const wantBubbles = guided || (settings.tapBubbleZoom && mode === 'paged');
+  const [nextBubbles, setNextBubbles] = useState(null); // balões da página seguinte
+  const sharpOn = settings.bubbleSharp && wantBubbles && !panelOn;
   useEffect(() => { setPeek(null); }, [page, guided]);
   useEffect(() => {
     if (!wantBubbles || !book || !comic) { setBubbles(null); return; }
@@ -214,10 +217,33 @@ export default function Reader({ comicId }) {
       })
       .catch(() => alive && setBubbles({ page, boxes: [], panels: [] }))
       .finally(() => alive && setBubbleBusy(false));
-    // adianta a próxima página
-    if (guided && page + 1 < count) nextT = setTimeout(() => getBubbles(comic.id, page + 1, () => book.getPageBlob(page + 1), rtl).catch(() => {}), 400);
+    // adianta a próxima página (fora do modo balão, só para a versão nítida, e sem pressa)
+    setNextBubbles(null);
+    if ((guided || sharpOn) && page + 1 < count) {
+      nextT = setTimeout(() => wait
+        .then(() => alive && getBubbles(comic.id, page + 1, () => book.getPageBlob(page + 1), rtl))
+        .then((r) => alive && r && setNextBubbles({ page: page + 1, ...r }))
+        .catch(() => {}), guided ? 400 : 2500);
+    }
     return () => { alive = false; clearTimeout(waitT); clearTimeout(nextT); };
-  }, [wantBubbles, guided, book, comic, page, rtl, count, settings.bubbleShowPageFirst, together]);
+  }, [wantBubbles, guided, book, comic, page, rtl, count, settings.bubbleShowPageFirst, together, sharpOn]);
+
+  // ---------- balões nítidos, prontos antes do toque ----------
+  // ordem: o que está na tela, os próximos, a página seguinte e, por fim, os que já passaram
+  const jobFor = (i, list) => (sharpOn && urls[i] ? sharpJob(urls[i], list, settings.bubbleZoom, settings.fit) : null);
+  const peekStep = peek != null ? steps.find((st) => st.includes(peek)) || [peek] : null;
+  useEffect(() => {
+    if (!sharpOn) { closeSharp(); return; }
+    const here = bubbles?.page === page ? steps.map((st) => jobFor(page, st.map((i) => bubbles.boxes[i]))) : [];
+    const cur = bubbleOn ? bIdx : peekStep ? steps.indexOf(peekStep) : -1;
+    const open = cur >= 0 && cur < here.length;
+    const after = nextBubbles?.page === page + 1
+      ? bubbleSteps(nextBubbles.boxes, together).map((st) => jobFor(page + 1, st.map((i) => nextBubbles.boxes[i]))) : [];
+    const from = Math.max(0, cur);
+    planSharp([...here.slice(from), ...after, ...here.slice(0, from).reverse()].filter(Boolean), open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharpOn, bubbles, nextBubbles, steps, together, page, urls[page], urls[page + 1], bubbleOn, bIdx, peek, settings.bubbleZoom, settings.fit]);
+  useEffect(() => closeSharp, []);
 
   const bubbleStep = useCallback((dir) => {
     if (bubbleBusy || !bubbles) return;
@@ -552,6 +578,7 @@ export default function Reader({ comicId }) {
           total={steps.length}
           zoom={settings.bubbleZoom}
           dim={settings.bubbleDim}
+          sharpKey={jobFor(page, steps[bIdx].map((i) => bubbles.boxes[i]))?.key}
         />
       )}
       {showPeek && (
@@ -559,9 +586,10 @@ export default function Reader({ comicId }) {
           key={`peek:${page}:${peek}`}
           src={urls[page]}
           rect={imgRect}
-          boxes={(steps.find((st) => st.includes(peek)) || [peek]).map((i) => bubbles.boxes[i])}
+          boxes={peekStep.map((i) => bubbles.boxes[i])}
           zoom={settings.bubbleZoom}
           dim={settings.bubbleDim * 0.85}
+          sharpKey={jobFor(page, peekStep.map((i) => bubbles.boxes[i]))?.key}
           showCount={false}
         />
       )}

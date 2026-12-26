@@ -1,20 +1,21 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { bubbleMask } from '../lib/bubbleShape.js';
+import { bubbleArea, bubbleScale, unionBox, MARGIN } from '../lib/bubbleView.js';
+import { useSharp } from '../lib/sharp.js';
 
 // Mostra o balão atual ampliado, saindo do lugar dele na página,
 // recortado no formato do próprio balão (sem moldura).
 // boxes: um balão, ou vários (fala encadeada em balões colados) mostrados juntos.
-export default function BubbleLayer({ src, rect, boxes, index, total, zoom, dim, showCount = true }) {
+// sharpKey: a versão nítida deste balão (sharp.js); aparece por cima quando fica pronta.
+export default function BubbleLayer({ src, rect, boxes, index, total, zoom, dim, showCount = true, sharpKey = null }) {
   const box = unionBox(boxes);
-  // folga ao redor do balão: precisa de um pouco de fundo para achar o contorno
-  const pad = Math.max(0.01, Math.max(box.w, box.h) * 0.06);
-  const bx = Math.max(0, box.x - pad), by = Math.max(0, box.y - pad);
-  const bw = Math.min(1 - bx, box.w + (box.x - bx) + pad), bh = Math.min(1 - by, box.h + (box.y - by) + pad);
+  const { x: bx, y: by, w: bw, h: bh } = bubbleArea(boxes);
+  const sharp = useSharp(sharpKey);
 
   const src0 = { left: rect.left + bx * rect.width, top: rect.top + by * rect.height, width: bw * rect.width, height: bh * rect.height };
   const vw = innerWidth, vh = innerHeight;
-  const margin = 8;
-  const scale = Math.max(1, Math.min(zoom, (vw - margin * 2) / src0.width, (vh * 0.82) / src0.height));
+  const margin = MARGIN;
+  const scale = bubbleScale(src0.width, src0.height, zoom, vw, vh);
   const w = src0.width * scale, h = src0.height * scale;
   const cx = src0.left + src0.width / 2, cy = src0.top + src0.height / 2;
   const target = {
@@ -73,17 +74,25 @@ export default function BubbleLayer({ src, rect, boxes, index, total, zoom, dim,
               top: `${(-by / bh) * 100}%`,
             }}
           />
+          {sharp && (
+            <img
+              className="bubble-sharp"
+              src={sharp.url}
+              alt=""
+              draggable={false}
+              style={{
+                width: `${(sharp.w / bw) * 100}%`,
+                height: `${(sharp.h / bh) * 100}%`,
+                left: `${((sharp.x - bx) / bw) * 100}%`,
+                top: `${((sharp.y - by) / bh) * 100}%`,
+              }}
+            />
+          )}
         </div>
       </div>
       {showCount && <div className="bubble-count">{index + 1} / {total}</div>}
     </div>
   );
-}
-
-function unionBox(list) {
-  const x0 = Math.min(...list.map((b) => b.x)), y0 = Math.min(...list.map((b) => b.y));
-  const x1 = Math.max(...list.map((b) => b.x + b.w)), y1 = Math.max(...list.map((b) => b.y + b.h));
-  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
 // máscara SVG com o polígono de cada balão, no espaço da área ampliada (0..1)

@@ -11,7 +11,7 @@
 const cache = new Map(); // `${src}|x,y,w,h` -> Promise<string|null>
 const imgCache = new Map(); // src -> Promise<HTMLImageElement>
 
-function loadImage(src) {
+export function loadImage(src) {
   if (!imgCache.has(src)) {
     imgCache.set(src, new Promise((res, rej) => {
       const im = new Image();
