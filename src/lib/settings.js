@@ -23,7 +23,7 @@ export const DEFAULT_READER = {
   bubbleZoom: 2.2,
   bubbleShowPageFirst: true,
   bubbleDim: 0.72,
-  bubbleSharp: true,      // balão ampliado mais nítido (IA no aparelho)
+  bubbleSharp: false,     // balão ampliado mais nítido (IA no aparelho); derrubava o leitor no iPhone
   bubbleTogether: true,   // balões colados da mesma fala aparecem juntos
   // quadro a quadro (exclusivo com o balão a balão)
   panelMode: false,
@@ -34,7 +34,8 @@ function load() {
     const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
     if (!saved.v) delete saved.showPageNumber; // v2: tela cheia por padrão
     if ((saved.v || 0) < 3) delete saved.animation; // v3: folha virando por padrão
-    return { ...DEFAULT_READER, ...saved, v: 3 };
+    if ((saved.v || 0) < 4) delete saved.bubbleSharp; // v4: desligado, também para quem já tinha salvo ligado
+    return { ...DEFAULT_READER, ...saved, v: 4 };
   }
   catch { return { ...DEFAULT_READER }; }
 }
@@ -44,7 +45,7 @@ let current = load();
 
 export function getReaderSettings() { return current; }
 export function setReaderSettings(patch) {
-  current = { ...current, ...patch, v: 3 };
+  current = { ...current, ...patch, v: 4 };
   localStorage.setItem(KEY, JSON.stringify(current));
   listeners.forEach((l) => l(current));
 }
