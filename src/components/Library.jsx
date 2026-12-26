@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
-import { listComics, coverUrls } from '../lib/library.js';
-import { cachedIds } from '../lib/cache.js';
+import { listComics, coverUrls, canUpload } from '../lib/library.js';
+import { cachedIds, getMisc, setMisc } from '../lib/cache.js';
 import { naturalCompare } from '../lib/natural.js';
 import { byReadingOrder, comicLabel, comicPlace } from '../lib/order.js';
 import { go } from '../App.jsx';
@@ -36,6 +36,8 @@ export default function Library({ route }) {
   const [filter, setFilter] = useState(() => sessionStorage.getItem('lib.filter') || 'all');
   const [sort, setSort] = useState(() => localStorage.getItem('lib.sort') || 'recent');
   const [showUpload, setShowUpload] = useState(false);
+  const [canAdd, setCanAdd] = useState(false);
+  useEffect(() => { canUpload().then(setCanAdd); }, []);
   const [sheet, setSheet] = useState(null);
 
   // rotas: /c/<coleção>, /c/<coleção>/<fase>, /series/<série>
@@ -50,9 +52,16 @@ export default function Library({ route }) {
       const list = await listComics();
       setComics(list);
       setError(null);
+      setMisc('estante', list); // para abrir sem internet
       coverUrls(list).then(setCovers).catch(() => {});
       cachedIds().then((ids) => setOffline(new Set(ids))).catch(() => {});
-    } catch (e) { setError(e.message); setComics((c) => c || []); }
+    } catch (e) {
+      const saved = await getMisc('estante').catch(() => null);
+      setError(navigator.onLine ? e.message : 'sem internet. Só as HQs baixadas abrem.');
+      setComics((c) => c || saved || []);
+      if (saved) coverUrls(saved).then(setCovers).catch(() => {});
+      cachedIds().then((ids) => setOffline(new Set(ids))).catch(() => {});
+    }
   }, []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { sessionStorage.setItem('lib.filter', filter); }, [filter]);
@@ -149,7 +158,7 @@ export default function Library({ route }) {
       )}
       <div className="spacer" />
       {view === 'home' && <button className="icon-btn" onClick={() => go('/settings')} aria-label="Configurações"><IconGear /></button>}
-      {view === 'home' && <button className="btn primary small" onClick={() => setShowUpload(true)}><IconPlus size={18} /> Adicionar</button>}
+      {view === 'home' && canAdd && <button className="btn primary small" onClick={() => setShowUpload(true)}><IconPlus size={18} /> Adicionar</button>}
     </header>
   );
 
@@ -162,7 +171,7 @@ export default function Library({ route }) {
         <IconBook size={56} />
         <h2>Sua estante está vazia</h2>
         <p className="muted">Adicione HQs em CBZ, CBR, CB7, CBT ou PDF. A capa e as páginas são lidas automaticamente.</p>
-        <button className="btn primary" onClick={() => setShowUpload(true)}><IconPlus size={18} /> Adicionar HQs</button>
+        {canAdd && <button className="btn primary" onClick={() => setShowUpload(true)}><IconPlus size={18} /> Adicionar HQs</button>}
       </div>
     );
   } else if (view === 'collection') {

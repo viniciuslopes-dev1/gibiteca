@@ -80,6 +80,8 @@ create policy "comics bucket: dono apaga" on storage.objects for delete
 -- Veja a migração "shared_library_progress": tabelas library_members e comic_progress,
 -- função library_owner() e políticas de leitura para membros.
 
+-- 5) Contas de clientes, limite de espaço e isolamento: supabase/migrations/20261226170000_contas_clientes.sql
+
 -- Lista de espera da landing page (site/). O site só insere; ler, só pelo painel.
 create table public.waitlist (
   id bigint generated always as identity primary key,

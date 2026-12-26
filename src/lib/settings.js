@@ -1,7 +1,8 @@
+import { NS } from './appId.js';
 import { useEffect, useState } from 'react';
 import { crashedLastTime } from './crashGuard.js';
 
-const KEY = 'gibiteca.reader';
+const KEY = NS + '.reader';
 
 export const DEFAULT_READER = {
   mode: 'paged',          // 'paged' (página a página) | 'scroll' (rolagem vertical contínua)

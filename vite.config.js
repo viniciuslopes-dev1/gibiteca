@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // base relativo: funciona na raiz (Vercel/Netlify) e em subpasta (GitHub Pages)
+const name = process.env.VITE_APP === 'copia' ? 'HQverso Cópia' : 'HQverso';
+
 export default defineConfig({
   base: './',
   plugins: [
@@ -11,8 +13,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icons/*.png', 'logo.svg', 'libarchive/*'],
       manifest: {
-        name: 'HQverso',
-        short_name: 'HQverso',
+        name,
+        short_name: name,
         description: 'Sua estante de HQs: CBZ, CBR, CB7, CBT e PDF',
         lang: 'pt-BR',
         display: 'standalone',

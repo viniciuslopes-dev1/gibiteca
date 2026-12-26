@@ -1,13 +1,17 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { uploadComic } from '../lib/library.js';
+import { usage } from '../lib/account.js';
 import { ACCEPT } from '../lib/formats.js';
 import { formatBytes } from '../lib/meta.js';
 import { IconClose, IconPlus, IconCheck } from './icons.jsx';
 
-export default function UploadSheet({ onClose, onUploaded }) {
+export default function UploadSheet({ onClose, onUploaded, extra }) {
   const input = useRef(null);
   const [items, setItems] = useState([]);
   const [running, setRunning] = useState(false);
+
+  const [space, setSpace] = useState(null);
+  useEffect(() => { if (!running) usage().then(setSpace).catch(() => {}); }, [running]);
 
   async function start(files) {
     const list = [...files].map((f) => ({ file: f, step: 'Na fila', progress: 0, status: 'queued' }));
@@ -17,8 +21,8 @@ export default function UploadSheet({ onClose, onUploaded }) {
       const update = (patch) => setItems((old) => old.map((o) => (o.file === it.file ? { ...o, ...patch } : o)));
       update({ status: 'running', step: 'Lendo arquivo…' });
       try {
-        const c = await uploadComic(it.file, ({ step, progress }) => update({ step, progress }));
-        update({ status: 'done', step: 'Na estante', progress: 1 });
+        const c = await uploadComic(it.file, ({ step, progress }) => update({ step, progress }), extra);
+        update({ status: 'done', step: extra?.in_catalog ? 'No catálogo' : 'Na estante', progress: 1 });
         onUploaded(c);
       } catch (e) {
         update({ status: 'error', step: e.message || 'Falhou' });
@@ -52,7 +56,7 @@ export default function UploadSheet({ onClose, onUploaded }) {
             ))}
           </ul>
         )}
-        <p className="muted small">Com o Cloudflare R2 configurado, as HQs vão para lá (10 GB grátis). Sem ele, ficam no Supabase (1 GB).</p>
+        {space && space.quota !== null && <p className="muted small">{formatBytes(Math.max(0, space.quota - space.used))} livres de {formatBytes(space.quota)}. Cada arquivo pode ter até {formatBytes(space.max_file)}.</p>}
       </div>
     </div>
   );
