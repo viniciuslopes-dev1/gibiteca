@@ -58,7 +58,7 @@ Abra o endereço publicado no **Safari** → botão **Compartilhar** → **Adici
 - **Cadastro:** fechado até `app_config.signup_open` virar `true`. Enquanto isso, só entram os e-mails de `signup_allowlist`. Quem decide é o gatilho em `auth.users`, não o app.
 - **Isolamento:** cada cliente só lê e grava as próprias linhas e arquivos. `library_members` dá leitura da estante de outra conta e só o servidor escreve nela.
 - **Catálogo:** HQs com `comics.in_catalog` são lidas por todas as contas e só mudam pelas mãos de quem está em `admins` (só o servidor escreve nela). `comics.license` registra o direito de distribuir cada uma e não bloqueia nada: antes de abrir o cadastro ao público, `catalog_unlicensed()` tem de ser zero.
-- **Conta de teste sem e-mail:** ponha o e-mail em `signup_allowlist` e, no painel do Supabase, use Authentication → Users → Add user → Create new user com "Auto Confirm User" marcado.
+- **Conta de teste sem e-mail:** Configurações → Abrir administração → Criar conta de teste.
 - **Espaço:** `accounts.quota_bytes` (20 GB por padrão em `app_config`; nulo = sem limite). A função `r2` reserva o espaço antes de assinar o envio e confere o tamanho no R2 depois.
 - **Apagar a conta:** a função `conta` cancela a assinatura, apaga R2, capas, linhas e login. Uma exclusão interrompida é terminada sozinha nos envios seguintes de qualquer cliente.
 - **Dados do cliente em tabela nova:** inclua a tabela em `EXPORT_TABLES` (`src/lib/account.js`).
@@ -71,6 +71,24 @@ Para abrir ao público, no painel do Supabase:
 4. Authentication → Providers → Email: "Confirm email" e "Secure email change" ligados, senha mínima de 10.
 
 Testes contra um Supabase local (precisa de Docker): `tests/integration/up.sh && npm run test:integration`.
+
+## Administração
+
+Em Configurações → Abrir administração, só para quem está em `admins`. Quem barra é o banco: toda função `admin_*` passa por `admin_guard()`.
+
+- **O que faz:** lista clientes, espaço e assinatura; bloqueia conta; muda o limite; dá e tira acesso de administrador; responde pedidos sobre dados; cuida do catálogo; cria contas de teste.
+- **O que não faz:** mostrar as HQs que o cliente enviou para a própria estante, nem as contas da cópia pessoal. Na cópia, a área não aparece.
+- **Mudanças em contas e pedidos** exigem senha digitada nos últimos 15 minutos.
+- **Registro:** `admin_log` guarda quem fez o quê por 5 anos, sem e-mails. Ninguém altera pelo app nem pela chave do servidor.
+- **Conta bloqueada:** não lê, não baixa nem envia. Ainda baixa os próprios dados, faz pedidos, cancela a assinatura e apaga a conta. Um link de download já entregue vale até uma hora. A cobrança não para sozinha.
+- **Primeiro administrador num banco vazio:** a migração do catálogo só promove quem já tem HQs, então um banco novo começa sem nenhum. No SQL Editor do Supabase, libere o seu e-mail, crie a conta (pelo app ou em Authentication → Users) e promova. Os outros administradores saem da própria tela.
+
+  ```sql
+  insert into public.signup_allowlist (email) values (lower('voce@exemplo.com')) on conflict do nothing;
+  -- depois de criar a conta e confirmar o e-mail:
+  insert into public.admins (user_id) select id from auth.users where email = lower('voce@exemplo.com') and email_confirmed_at is not null;
+  ```
+- **Publicar:** a migração `20261226200000_admin.sql` precisa das de contas, mensalidade, catálogo, venda e cópia, e LGPD já aplicadas. Depois dela, as funções `r2`, `conta` e `admin`, e por fim o app. O teste `admin.test.js` também precisa de todas elas na pasta `supabase/migrations`.
 
 ## Cloudflare R2
 

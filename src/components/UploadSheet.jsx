@@ -5,7 +5,7 @@ import { ACCEPT } from '../lib/formats.js';
 import { formatBytes } from '../lib/meta.js';
 import { IconClose, IconPlus, IconCheck } from './icons.jsx';
 
-export default function UploadSheet({ onClose, onUploaded }) {
+export default function UploadSheet({ onClose, onUploaded, extra }) {
   const input = useRef(null);
   const [items, setItems] = useState([]);
   const [running, setRunning] = useState(false);
@@ -21,8 +21,8 @@ export default function UploadSheet({ onClose, onUploaded }) {
       const update = (patch) => setItems((old) => old.map((o) => (o.file === it.file ? { ...o, ...patch } : o)));
       update({ status: 'running', step: 'Lendo arquivo…' });
       try {
-        const c = await uploadComic(it.file, ({ step, progress }) => update({ step, progress }));
-        update({ status: 'done', step: 'Na estante', progress: 1 });
+        const c = await uploadComic(it.file, ({ step, progress }) => update({ step, progress }), extra);
+        update({ status: 'done', step: extra?.in_catalog ? 'No catálogo' : 'Na estante', progress: 1 });
         onUploaded(c);
       } catch (e) {
         update({ status: 'error', step: e.message || 'Falhou' });

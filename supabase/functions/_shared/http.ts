@@ -56,8 +56,11 @@ export async function rateLimit(c: Caller, action: string, max: number, seconds:
   if (data !== true) throw new Refused('Muitas tentativas. Espere um pouco e tente de novo.', 429, 'muitas_tentativas');
 }
 
+// cf-connecting-ip é escrito pela Cloudflare, na frente do Supabase; o outro pode vir de quem chama
+export const ipOf = (req: Request) =>
+  req.headers.get('cf-connecting-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || null;
+
 export async function logEvent(c: Caller, event: string, req: Request) {
-  const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || null;
-  const { error } = await c.sb.rpc('log_security_event', { p_user: c.id, p_event: event, p_ip: ip, p_detail: {} });
+  const { error } = await c.sb.rpc('log_security_event', { p_user: c.id, p_event: event, p_ip: ipOf(req), p_detail: {} });
   if (error && error.code !== 'PGRST202') console.error('log_security_event', error);
 }
