@@ -3,6 +3,7 @@ import { getConfig, clearConfig } from '../lib/supabase.js';
 import { clearFileCache, storageEstimate, cachedIds } from '../lib/cache.js';
 import { useReaderSettings } from '../lib/settings.js';
 import { formatBytes } from '../lib/meta.js';
+import { isAdmin } from '../lib/admin.js';
 import { go } from '../App.jsx';
 import { ReaderSettingsBody } from './ReaderSettings.jsx';
 import { IconBack } from './icons.jsx';
@@ -13,6 +14,8 @@ export default function SettingsPage({ session }) {
   const [nCached, setNCached] = useState(0);
   const refresh = () => { storageEstimate().then(setEst); cachedIds().then((k) => setNCached(k.length)); };
   useEffect(refresh, []);
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => { isAdmin().then(setAdmin).catch(() => {}); }, []);
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
   return (
@@ -26,6 +29,13 @@ export default function SettingsPage({ session }) {
           <section className="card-box install">
             <h3>Instalar no iPhone</h3>
             <p className="muted">No Safari, toque em <b>Compartilhar</b> (o quadrado com a seta) e depois em <b>Adicionar à Tela de Início</b>. O HQverso abre em tela cheia, como um app.</p>
+          </section>
+        )}
+        {admin && (
+          <section className="card-box">
+            <h3>Administração</h3>
+            <p className="muted">Clientes, assinaturas, pedidos sobre dados e registro.</p>
+            <button className="btn block" onClick={() => go('/admin')}>Abrir administração</button>
           </section>
         )}
         <section className="card-box">

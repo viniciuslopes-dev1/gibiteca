@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { sb, getConfig, storedSession } from './lib/supabase.js';
-import { claimDevice } from './lib/account.js';
+import { blockStatus, claimDevice, savedBlock } from './lib/account.js';
 import Auth from './components/Auth.jsx';
 import NewPassword from './components/NewPassword.jsx';
 import AccountPage from './components/AccountPage.jsx';
@@ -8,6 +8,10 @@ import SetupPage from './components/SetupPage.jsx';
 import Library from './components/Library.jsx';
 import Reader from './components/Reader.jsx';
 import SettingsPage from './components/SettingsPage.jsx';
+import Blocked from './components/Blocked.jsx';
+
+// fora do pacote principal: quase ninguém abre
+const AdminPage = lazy(() => import('./components/admin/AdminPage.jsx'));
 
 function useHashRoute() {
   const [hash, setHash] = useState(location.hash.slice(1) || '/');
@@ -42,14 +46,29 @@ export default function App() {
     return () => data.subscription.unsubscribe();
   }, [configured]);
 
+  // confere o bloqueio ao abrir e ao voltar para o app
+  const uid = session?.user.id;
+  const [block, setBlock] = useState(null);
+  useEffect(() => {
+    if (!uid) return;
+    let on = true;
+    setBlock(savedBlock(uid));
+    const look = () => { if (document.visibilityState === 'visible') blockStatus(uid).then((b) => on && setBlock(b)).catch(() => {}); };
+    look();
+    document.addEventListener('visibilitychange', look);
+    return () => { on = false; document.removeEventListener('visibilitychange', look); };
+  }, [uid]);
+
   if (!configured) return <SetupPage onDone={() => setConfigured(true)} />;
   if (session === undefined) return <div className="splash"><div className="spinner" /></div>;
   if (!session) return <Auth notice={linkError} />;
   if (recovering) return <NewPassword email={session.user.email} onDone={() => setRecovering(false)} />;
 
-  const readMatch = route.match(/^\/read\/([\w-]+)/);
-  if (readMatch) return <Reader key={readMatch[1]} comicId={readMatch[1]} />;
   if (route === '/conta') return <AccountPage session={session} />;
   if (route.startsWith('/settings')) return <SettingsPage session={session} />;
+  if (block) return <Blocked reason={block.reason} />;
+  if (/^\/admin(\/|$)/.test(route)) return <Suspense fallback={<div className="splash"><div className="spinner" /></div>}><AdminPage session={session} route={route} /></Suspense>;
+  const readMatch = route.match(/^\/read\/([\w-]+)/);
+  if (readMatch) return <Reader key={readMatch[1]} comicId={readMatch[1]} />;
   return <Library session={session} route={route} />;
 }

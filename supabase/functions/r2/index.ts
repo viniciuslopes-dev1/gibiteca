@@ -125,6 +125,13 @@ async function cancel(c: Caller, body: Record<string, unknown>) {
   return { ok: true, kept: false };
 }
 
+// Conta bloqueada por um administrador não envia nem baixa. Excluir o que é seu continua valendo.
+async function refuseBlocked(c: Caller) {
+  const { data, error } = await c.sb.from('accounts').select('blocked_at').eq('user_id', c.id).maybeSingle();
+  if (error) throw error;
+  if (data?.blocked_at) throw new Refused('Sua conta está bloqueada.', 403, 'conta_bloqueada');
+}
+
 const actions: Record<string, (c: Caller, body: Record<string, unknown>) => Promise<unknown>> = { put, confirm, cancel, get, delete: del };
 
 serve('r2', async (body, req) => {
@@ -133,6 +140,7 @@ serve('r2', async (body, req) => {
   const run = typeof body.action === 'string' && Object.hasOwn(actions, body.action) ? actions[body.action] : null;
   if (!run) throw new Refused('Ação inválida');
   const c = await caller(req);
+  if (['put', 'confirm', 'get'].includes(body.action as string)) await refuseBlocked(c);
   const out = await run(c, body);
   // @ts-ignore EdgeRuntime existe no Supabase
   if (body.action === 'put') globalThis.EdgeRuntime?.waitUntil(sweep(c.sb).catch((e) => console.error('sweep', e)));

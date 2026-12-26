@@ -72,6 +72,23 @@ export async function claimDevice(uid) {
   localStorage.setItem(UID_KEY, uid);
 }
 
+// ---------- bloqueio ----------
+// Só para mostrar a tela certa: quem barra é o servidor. Sem internet, vale a última resposta.
+const BLOCK_KEY = 'gibiteca.bloqueio';
+export async function blockStatus(uid) {
+  const { data, error } = await sb().from('accounts').select('blocked_at, blocked_reason').eq('user_id', uid).maybeSingle();
+  if (error) return savedBlock(uid);
+  const block = data?.blocked_at ? { reason: data.blocked_reason } : null;
+  if (block) localStorage.setItem(BLOCK_KEY, JSON.stringify({ uid, ...block })); else localStorage.removeItem(BLOCK_KEY);
+  return block;
+}
+export function savedBlock(uid) {
+  try {
+    const b = JSON.parse(localStorage.getItem(BLOCK_KEY) || 'null');
+    return b?.uid === uid ? b : null;
+  } catch { return null; }
+}
+
 // ---------- espaço ----------
 export async function usage() {
   return check(await sb().rpc('account_usage'));
