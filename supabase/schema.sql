@@ -79,6 +79,3 @@ create policy "comics bucket: dono apaga" on storage.objects for delete
 -- 4) Estante compartilhada (somente leitura) e progresso por usuário ---------
 -- Veja a migração "shared_library_progress": tabelas library_members e comic_progress,
 -- função library_owner() e políticas de leitura para membros.
-
--- 5) Contas de clientes, LGPD e reforço de segurança ------------------------
--- Rode depois os arquivos de supabase/migrations, na ordem do nome.

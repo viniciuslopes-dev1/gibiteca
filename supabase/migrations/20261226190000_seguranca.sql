@@ -31,7 +31,7 @@ alter table public.comics add constraint comics_arquivo_na_pasta_do_dono check (
   and (cover_path is null or (starts_with(cover_path, user_id::text || '/') and position('..' in cover_path) = 0))
 );
 alter table public.comic_bubbles add constraint comic_bubbles_tamanho check (
-  page between 0 and 20000 and octet_length(boxes::text) <= 524288
+  page between 0 and 20000 and octet_length(boxes::text) <= 131072
 );
 
 -- 3) Quantidade de linhas por usuário. Um gatilho por comando, não por linha.
