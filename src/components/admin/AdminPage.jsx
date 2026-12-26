@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from '../../lib/admin.js';
 import { signIn } from '../../lib/account.js';
 import { formatBytes } from '../../lib/meta.js';
 import { go } from '../../App.jsx';
+import ComicSheet from '../ComicSheet.jsx';
 import { IconBack } from '../icons.jsx';
 import './admin.css';
 
 const { fmtDay, fmtTime, fmtMoney } = api;
-const TABS = [['/admin', 'Clientes'], ['/admin/pedidos', 'Pedidos'], ['/admin/registro', 'Registro']];
+const TABS = [['/admin', 'Clientes'], ['/admin/catalogo', 'Catálogo'], ['/admin/pedidos', 'Pedidos'], ['/admin/registro', 'Registro']];
 
 export default function AdminPage({ session, route }) {
   const [state, setState] = useState('loading'); // loading | yes | no | erro
@@ -32,7 +33,7 @@ export default function AdminPage({ session, route }) {
             <nav className="seg" aria-label="Áreas">
               {TABS.map(([to, label]) => <button key={to} className={route === to ? 'on' : ''} aria-current={route === to ? 'page' : undefined} onClick={() => go(to)}>{label}</button>)}
             </nav>
-            {route === '/admin/pedidos' ? <Requests email={session.user.email} /> : route === '/admin/registro' ? <Log /> : <Clients />}
+            {route === '/admin/pedidos' ? <Requests email={session.user.email} /> : route === '/admin/catalogo' ? <Catalog /> : route === '/admin/registro' ? <Log /> : <Clients email={session.user.email} />}
           </>
         ))}
       </main>
@@ -80,7 +81,7 @@ function List({ pages, empty, children }) {
 // ---------- clientes ----------
 const FILTERS = { todos: 'Todos', em_dia: 'Em dia', atrasados: 'Atrasados', atencao: 'Precisa de atenção', bloqueados: 'Bloqueados', admins: 'Administradores' };
 
-function Clients() {
+function Clients({ email }) {
   const [sum, setSum] = useState(null);
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
@@ -103,6 +104,7 @@ function Clients() {
       )}
       {sum?.billing !== 'on' && sum && <p className="muted small">A cobrança está {sum.billing === 'test' ? 'em teste' : 'desligada'}: ninguém paga nem é barrado por falta de assinatura.</p>}
       {sum?.requests > 0 && <button className="btn block" onClick={() => go('/admin/pedidos')}>{sum.requests} {sum.requests === 1 ? 'pedido' : 'pedidos'} sem resposta{sum.late > 0 ? `, ${sum.late} fora do prazo` : ''}</button>}
+      <TestAccount email={email} onDone={() => { pages.reload(); api.summary().then(setSum).catch(() => {}); }} />
       <input className="field" type="search" aria-label="Buscar por e-mail" placeholder="Buscar por e-mail" autoCapitalize="none" value={text} onChange={(e) => setText(e.target.value)} />
       <select className="field" aria-label="Mostrar" value={filter} onChange={(e) => setFilter(e.target.value)}>
         {Object.entries(FILTERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -175,6 +177,29 @@ function Change({ email, label, confirmLabel, danger, text, act, onDone, childre
         <button className={'btn ' + (danger ? 'danger' : 'primary')} disabled={busy}>{busy ? 'Aguarde…' : confirmLabel}</button>
       </div>
     </form>
+  );
+}
+
+// Sem serviço de e-mail, a pessoa não receberia o código do cadastro: a conta já nasce confirmada
+const newPassword = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+function TestAccount({ email, onDone }) {
+  const [to, setTo] = useState('');
+  const [pw, setPw] = useState(newPassword);
+  const [made, setMade] = useState(null);
+  return (
+    <section className="card-box">
+      <h3>Conta de teste</h3>
+      <p className="muted">O cadastro está fechado ao público. Crie aqui a conta de quem vai testar. Ela já lê o catálogo.</p>
+      {made && <p role="status">Conta criada. Mande para a pessoa:<br /><span className="admin-text">{made.email}{'\n'}{made.pw}</span></p>}
+      <Change email={email} label="Criar conta de teste" confirmLabel="Criar conta" act={() => api.createTestAccount(to, pw)}
+        onDone={() => { setMade({ email: to.trim().toLowerCase(), pw }); setTo(''); setPw(newPassword()); onDone(); }}>
+        <label htmlFor="ct-email">E-mail da pessoa</label>
+        <input id="ct-email" className="field" type="email" autoCapitalize="none" autoComplete="off" value={to} onChange={(e) => setTo(e.target.value)} required />
+        <label htmlFor="ct-senha">Senha provisória</label>
+        <input id="ct-senha" className="field" autoCapitalize="none" autoComplete="off" minLength={10} value={pw} onChange={(e) => setPw(e.target.value)} required />
+        <p className="muted small">Anote a senha: ela não aparece de novo. A pessoa troca em Minha conta.</p>
+      </Change>
+    </section>
   );
 }
 
@@ -271,6 +296,106 @@ function Client({ id, email }) {
         <h3>Registro desta conta</h3>
         <Log key={version} target={id} />
       </section>
+    </>
+  );
+}
+
+// ---------- catálogo ----------
+function Catalog() {
+  const [all, setAll] = useState(null);
+  const [err, setErr] = useState(null);
+  const [text, setText] = useState('');
+  const [license, setLicense] = useState('');
+  const [picked, setPicked] = useState(new Set());
+  const [limit, setLimit] = useState(100);
+  const [mode, setMode] = useState(null); // direito | apagar
+  const [form, setForm] = useState({ license: 'contrato', note: '' });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const [sheet, setSheet] = useState(null);
+  const load = useCallback(() => { setErr(null); return api.catalog().then(setAll).catch(() => setErr('Não deu para carregar o catálogo.')); }, []);
+  useEffect(() => { load(); }, [load]);
+  const shown = useMemo(() => {
+    const q = text.trim().toLowerCase();
+    return (all || []).filter((c) => (!license || c.license === license)
+      && (!q || [c.title, c.series, c.collection, c.arc].some((v) => v?.toLowerCase().includes(q))));
+  }, [all, text, license]);
+  if (err) return <Failed text={err} onRetry={load} />;
+  if (!all) return <p className="muted">Carregando…</p>;
+  const chosen = shown.filter((c) => picked.has(c.id)); // só o que está à vista na busca
+  const without = all.filter((c) => c.license === 'sem_licenca').length;
+  const allOn = shown.length > 0 && chosen.length === shown.length;
+  const flip = (id) => setPicked((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
+  const act = async (fn, okText) => {
+    setBusy(true); setMsg(null);
+    try { await fn(); setMsg({ ok: true, text: okText }); setPicked(new Set()); setMode(null); }
+    catch (e) { setMsg({ ok: false, text: e.message }); }
+    await load(); setBusy(false);
+  };
+  const n = chosen.length, count = `${n} ${n === 1 ? 'HQ' : 'HQs'}`;
+  return (
+    <>
+      <p>{all.length} {all.length === 1 ? 'HQ' : 'HQs'} no catálogo. Todas as contas leem; só administradores mudam.</p>
+      {without > 0 && <p className="card-box">{without} sem licença para distribuir. Apague ou regularize antes de abrir o cadastro ao público ou cobrar mensalidade.</p>}
+      <input className="field" type="search" aria-label="Buscar no catálogo" placeholder="Buscar por título, série ou coleção" value={text} onChange={(e) => { setText(e.target.value); setLimit(100); }} />
+      <select className="field" aria-label="Direito de distribuição" value={license} onChange={(e) => { setLicense(e.target.value); setLimit(100); }}>
+        <option value="">Todos os direitos</option>
+        {Object.entries(api.LICENSES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      </select>
+      {shown.length > 0 && <label className="check"><input type="checkbox" checked={allOn} disabled={busy} onChange={() => setPicked(allOn ? new Set() : new Set(shown.map((c) => c.id)))} /> Selecionar {shown.length === all.length ? 'todas' : 'as encontradas'} ({shown.length})</label>}
+      <div role="status">{msg && <p className={msg.ok ? 'ok' : 'err'}>{msg.text}</p>}</div>
+      {n > 0 && (
+        <section className="card-box admin-bulk">
+          {!mode && (
+            <>
+              <strong>{count} {n === 1 ? 'selecionada' : 'selecionadas'}</strong>
+              <div className="row-btns">
+                <button className="btn" onClick={() => setMode('direito')}>Marcar direito</button>
+                <button className="btn danger" onClick={() => setMode('apagar')}>Apagar</button>
+              </div>
+            </>
+          )}
+          {mode === 'direito' && (
+            <form onSubmit={(e) => { e.preventDefault(); act(() => api.setLicense(chosen, form.license, form.note.trim()), `Direito marcado em ${count}.`); }}>
+              <label htmlFor="lic">Direito de distribuição de {count}</label>
+              <select id="lic" className="field" value={form.license} onChange={(e) => setForm({ ...form, license: e.target.value })}>
+                {Object.entries(api.LICENSES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+              <label htmlFor="lic-note">De onde vem o direito (contrato, autor, ano)</label>
+              <input id="lic-note" className="field" maxLength={500} value={form.note} required={form.license !== 'sem_licenca'} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+              <div className="row-btns">
+                <button type="button" className="btn" disabled={busy} onClick={() => setMode(null)}>Cancelar</button>
+                <button className="btn primary" disabled={busy}>{busy ? 'Salvando…' : 'Salvar'}</button>
+              </div>
+            </form>
+          )}
+          {mode === 'apagar' && (
+            <>
+              <p>Apagar {count} do catálogo? Os arquivos, as capas e o progresso de leitura de todas as contas vão junto. <b>Não dá para desfazer.</b></p>
+              <div className="row-btns">
+                <button className="btn" disabled={busy} onClick={() => setMode(null)}>Cancelar</button>
+                <button className="btn danger" disabled={busy} onClick={() => act(() => api.deleteFromCatalog(chosen), `${count} ${n === 1 ? 'apagada' : 'apagadas'}.`)}>{busy ? 'Apagando…' : `Apagar ${count}`}</button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+      {!shown.length && <p className="muted center pad">{all.length ? 'Nenhuma HQ encontrada.' : 'O catálogo está vazio. Adicione HQs pelo botão + da estante.'}</p>}
+      <ul className="admin-list">
+        {shown.slice(0, limit).map((c) => (
+          <li key={c.id} className="admin-pick">
+            <label className="check"><input type="checkbox" checked={picked.has(c.id)} disabled={busy} onChange={() => flip(c.id)} aria-label={'Selecionar ' + c.title} /></label>
+            <button onClick={() => setSheet(c)}>
+              <strong>{c.title}</strong>
+              <span className="muted small">{[c.collection, c.arc, formatBytes(c.file_size)].filter(Boolean).join(' · ')}</span>
+              <span className={'tag' + (c.license === 'sem_licenca' ? ' bad' : '')}>{api.LICENSES[c.license] || c.license}</span>
+              {c.license_note && <span className="muted small">{c.license_note}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {shown.length > limit && <button className="btn block" onClick={() => setLimit(limit + 100)}>Mostrar mais</button>}
+      {sheet && <ComicSheet comic={sheet} offline={false} onClose={() => setSheet(null)} onOfflineChange={() => {}} onChanged={(c, gone) => { if (gone) setSheet(null); else setSheet(c); load(); }} />}
     </>
   );
 }

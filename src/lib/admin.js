@@ -1,6 +1,8 @@
 // Área de administrador. Quem decide o que cada pessoa pode é o banco (supabase/migrations/…_admin.sql);
 // aqui só se chama e se mostra.
 import { sb } from './supabase.js';
+import { callFunction, listComics } from './library.js';
+import { removeCachedFile } from './cache.js';
 
 async function call(name, params) {
   const { data, error } = await sb().rpc(name, params);
@@ -24,6 +26,27 @@ export const setQuota = (id, bytes) => call('admin_set_quota', { p_user: id, p_q
 export const setAdmin = (id, on) => call('admin_set_admin', { p_user: id, p_admin: on });
 export const answerRequest = (id, text) => call('admin_answer_request', { p_id: id, p_answer: text });
 
+export const createTestAccount = (email, password) => callFunction('admin', { action: 'criar_conta', email, password });
+
+// ---------- catálogo ----------
+export const catalog = async () => (await listComics()).filter((c) => c.in_catalog);
+// Em lotes: devolve quantas foram, mesmo que pare no meio
+async function inBatches(list, run) {
+  let done = 0;
+  try {
+    for (let i = 0; i < list.length; i += 50) { const part = list.slice(i, i + 50); await run(part); done += part.length; }
+  } catch (e) { throw Object.assign(new Error(done ? `Parou em ${done} de ${list.length}. Toque de novo para continuar.` : e.fromServer ? e.message : 'Não deu certo. Confira sua internet e tente de novo.'), { done }); }
+}
+export const setLicense = (list, license, note) => inBatches(list, async (part) => {
+  const { error } = await sb().from('comics').update({ license, license_note: note || null }).in('id', part.map((c) => c.id));
+  if (error) throw error;
+});
+export const deleteFromCatalog = (list) => inBatches(list, async (part) => {
+  await callFunction('r2', { action: 'delete', keys: part.map((c) => c.file_path) });
+  await Promise.all(part.map((c) => removeCachedFile(c.id).catch(() => {})));
+});
+export const LICENSES = { sem_licenca: 'Sem licença', contrato: 'Com contrato', dominio_publico: 'Domínio público', propria: 'Obra própria' };
+
 // ---------- textos ----------
 const SUB = { pending: 'Aguardando pagamento', active: 'Em dia', past_due: 'Atrasada', canceled: 'Cancelada', refunded: 'Reembolsada', expired: 'Não concluída' };
 export function subLabel(row) {
@@ -39,6 +62,7 @@ export const REQUEST_TYPES = {
   oposicao: 'Parar um uso dos dados', compartilhamento: 'Saber com quem compartilhamos', outro: 'Outro assunto',
 };
 const gb = (b) => (b === null || b === undefined ? 'sem limite' : `${(b / 1024 ** 3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} GB`);
+const titles = ({ quantas, titulos }) => (titulos || []).join(', ') + (quantas > (titulos || []).length ? ` e mais ${quantas - titulos.length}` : '');
 export function logText({ action, detail }) {
   switch (action) {
     case 'ver_conta': return 'Abriu a ficha';
@@ -47,6 +71,10 @@ export function logText({ action, detail }) {
     case 'mudar_espaco': return `Mudou o espaço de ${gb(detail.de)} para ${gb(detail.para)}`;
     case 'dar_admin': return 'Tornou administrador';
     case 'tirar_admin': return 'Tirou o acesso de administrador';
+    case 'criar_conta': return 'Criou a conta de teste';
+    case 'catalogo_adicionar': return `Adicionou ao catálogo: ${titles(detail)}`;
+    case 'catalogo_editar': return `Alterou no catálogo: ${titles(detail)}`;
+    case 'catalogo_apagar': return `Apagou do catálogo: ${titles(detail)}`;
     case 'responder_pedido': return `Respondeu o pedido ${detail.protocolo}`;
     default: return action;
   }

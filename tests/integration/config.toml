@@ -47,3 +47,5 @@ verify_jwt = true
 verify_jwt = true
 [functions.assinatura]
 verify_jwt = true
+[functions.admin]
+verify_jwt = true

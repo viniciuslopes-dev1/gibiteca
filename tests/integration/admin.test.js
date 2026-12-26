@@ -166,3 +166,35 @@ test('tudo fica no registro, que ninguém altera', async () => {
   }
   denied(await D.c.from('admins').insert({ user_id: A.id }).select());
 });
+
+test('conta de teste: só administrador cria, e ela entra e lê o catálogo com o cadastro fechado', async () => {
+  ok(await service.from('app_config').update({ signup_open: false }).eq('id', true));
+  const email = `adm-teste-${run}@teste.local`;
+  const make = (u, extra) => fn(u.c, 'admin', { action: 'criar_conta', email, password: PW, ...extra });
+  assert.equal((await make(A)).status, 403);
+  denied(await A.c.rpc('admin_allow_email', { p_email: email }));
+  denied(await D.c.rpc('admin_note_by', { p_admin: A.id, p_action: 'x', p_target: null, p_detail: {}, p_ip: null }));
+  assert.deepEqual(ok(await service.from('signup_allowlist').select('email').eq('email', email)), []);
+  assert.equal((await make(D, { password: 'curta' })).status, 400);
+  const r = await make(D);
+  assert.equal(r.status, 200, JSON.stringify(r));
+  assert.equal((await make(D)).code, 'ja_existe');
+  const T = await login(email, PW);
+  const seen = ok(await T.c.from('comics').select('id, in_catalog'));
+  assert.ok(seen.length > 0 && seen.every((c) => c.in_catalog));
+  assert.equal(ok(await T.c.rpc('is_admin')), false);
+  const log = ok(await D.c.rpc('admin_log_page', { p_target: T.id }));
+  assert.deepEqual(log.map((l) => l.action), ['criar_conta']);
+  ok(await service.from('app_config').update({ signup_open: true }).eq('id', true));
+});
+
+test('catálogo: cliente não altera, administrador altera e fica no registro', async () => {
+  const [hq] = ok(await A.c.from('comics').select('*').eq('in_catalog', true).limit(1));
+  assert.deepEqual(ok(await A.c.from('comics').update({ license: 'propria' }).eq('id', hq.id).select()), []);
+  ok(await D.c.from('comics').update({ license: 'contrato', license_note: 'Contrato 1' }).in('id', [hq.id]));
+  assert.equal(ok(await A.c.from('comics').select('license').eq('id', hq.id).single()).license, 'contrato');
+  const [last] = ok(await D.c.rpc('admin_log_page'));
+  assert.equal(last.action, 'catalogo_editar'); assert.deepEqual(last.detail, { quantas: 1, titulos: [hq.title] });
+  ok(await D.c.from('comics').update({ license: 'contrato' }).in('id', [hq.id])); // nada mudou: nada a registrar
+  assert.equal(ok(await D.c.rpc('admin_log_page'))[0].id, last.id);
+});

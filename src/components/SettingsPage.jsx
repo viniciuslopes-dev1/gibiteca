@@ -34,7 +34,7 @@ export default function SettingsPage({ session }) {
         {admin && (
           <section className="card-box">
             <h3>Administração</h3>
-            <p className="muted">Clientes, assinaturas, pedidos sobre dados e registro.</p>
+            <p className="muted">Clientes, catálogo, pedidos sobre dados e registro.</p>
             <button className="btn block" onClick={() => go('/admin')}>Abrir administração</button>
           </section>
         )}

@@ -1,28 +1,9 @@
--- Área de administrador. Roda DEPOIS de contas (170000), mensalidade (171000), LGPD (180000) e
--- segurança (190000). Só acrescenta: nenhuma tabela, linha ou política existente é apagada.
--- O administrador vê conta, espaço, assinatura e pedidos. Não vê as HQs: nenhuma função daqui
--- devolve título, capa ou arquivo.
+-- Área de administrador. Roda DEPOIS de contas (170000), mensalidade (171000), catálogo (172000, que
+-- cria public.admins e is_admin()), LGPD (180000) e segurança (190000). Só acrescenta: nenhuma tabela, linha ou política existente é apagada.
+-- O administrador cuida do catálogo e vê conta, espaço, assinatura e pedidos. As HQs que cada cliente
+-- enviou para a própria estante ele não vê: nenhuma função daqui devolve título, capa ou arquivo.
 
--- 1) Quem é administrador ------------------------------------------------------
-create table public.admins (
-  user_id    uuid primary key references auth.users (id) on delete cascade,
-  created_at timestamptz not null default now()
-);
-alter table public.admins enable row level security;
-revoke all on public.admins from public, anon, authenticated;
-grant select on public.admins to service_role;
-
--- o primeiro é o dono da estante que já existe (sem e-mail aqui: o repositório é público)
-insert into public.admins (user_id)
-select o.owner_id from (select distinct owner_id from public.library_members) o
-where (select count(distinct owner_id) from public.library_members) = 1;
-do $$ begin
-  if not exists (select 1 from public.admins) then
-    raise exception 'Nenhum administrador definido: há mais de um dono de estante, ou nenhum.';
-  end if;
-end $$;
-
--- 2) Bloqueio de conta ---------------------------------------------------------
+-- 1) Bloqueio de conta ---------------------------------------------------------
 -- Conta bloqueada entra, vê o motivo, baixa os dados, faz pedidos, cancela a assinatura e apaga a
 -- conta. Não abre a estante, não baixa arquivos e não envia nem altera nada.
 alter table public.accounts
@@ -60,7 +41,7 @@ create policy "comics bucket: bloqueado nao cria" on storage.objects as restrict
 create policy "comics bucket: bloqueado nao altera" on storage.objects as restrictive for update to authenticated
   using (bucket_id <> 'comics' or not (select public.account_blocked()));
 
--- 3) Registro do que cada administrador faz --------------------------------------
+-- 2) Registro do que cada administrador faz --------------------------------------
 -- Sem chave estrangeira e sem e-mail: continua depois que a conta é apagada, só com o código dela.
 create table public.admin_log (
   id         bigint generated always as identity primary key,
@@ -76,12 +57,7 @@ alter table public.admin_log enable row level security;
 revoke all on public.admin_log from public, anon, authenticated, service_role;
 grant select on public.admin_log to service_role;
 
--- 4) Porteiro: toda função de administrador começa por aqui ------------------------
-create function public.is_admin()
-returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from public.admins where user_id = (select auth.uid()))
-$$;
-
+-- 3) Porteiro: toda função de administrador começa por aqui ------------------------
 -- Para mudar algo, a senha precisa ter sido digitada há pouco: um celular esquecido aberto não basta.
 create function public.admin_guard(p_change boolean)
 returns uuid language plpgsql stable security definer set search_path = '' as $$
@@ -113,7 +89,7 @@ begin
   delete from public.admin_log where created_at < now() - interval '5 years';
 end $$;
 
--- 5) Leitura ---------------------------------------------------------------------
+-- 4) Leitura ---------------------------------------------------------------------
 -- A assinatura que vale para o painel: a que está em aberto ou, sem ela, a mais recente
 create function public.admin_subscription(p_user uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$
@@ -235,7 +211,7 @@ begin
   return r;
 end $$;
 
--- 6) Mudanças: cada uma grava no registro na mesma transação ---------------------------
+-- 5) Mudanças: cada uma grava no registro na mesma transação ---------------------------
 create function public.admin_set_block(p_user uuid, p_blocked boolean, p_reason text default null)
 returns void language plpgsql security definer set search_path = '' as $$
 declare v_reason text := nullif(trim(coalesce(p_reason, '')), ''); acc public.accounts;
@@ -312,11 +288,57 @@ begin
   perform public.admin_note('responder_pedido', d.user_id, jsonb_build_object('protocolo', d.protocolo));
 end $$;
 
+-- 6) Catálogo e contas de teste ---------------------------------------------------------
+-- O administrador edita o catálogo direto na tabela comics; o gatilho anota o que mudou.
+create function public.admin_catalog_note()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare v_n int; v_titles jsonb;
+begin
+  if not public.is_admin() then return null; end if;
+  if tg_op = 'INSERT' then
+    select count(*), jsonb_agg(title) filter (where i <= 3) into v_n, v_titles
+      from (select title, row_number() over (order by title) i from novas where in_catalog) x;
+  else
+    select count(*), jsonb_agg(title) filter (where i <= 3) into v_n, v_titles
+      from (select n.title, row_number() over (order by n.title) i from novas n join antigas o on o.id = n.id
+            where (n.in_catalog or o.in_catalog)
+              and (n.title, n.series, n.issue, n.year, n.collection, n.arc, n.arc_order, n.reading_order, n.in_catalog, n.license, n.license_note)
+                is distinct from
+                  (o.title, o.series, o.issue, o.year, o.collection, o.arc, o.arc_order, o.reading_order, o.in_catalog, o.license, o.license_note)) x;
+  end if;
+  if v_n > 0 then
+    perform public.admin_note(case tg_op when 'INSERT' then 'catalogo_adicionar' else 'catalogo_editar' end, null,
+      jsonb_build_object('quantas', v_n, 'titulos', v_titles));
+  end if;
+  return null;
+end $$;
+create trigger admin_catalog_insert after insert on public.comics
+  referencing new table as novas for each statement execute function public.admin_catalog_note();
+create trigger admin_catalog_update after update on public.comics
+  referencing old table as antigas new table as novas for each statement execute function public.admin_catalog_note();
+
+-- Para as Edge Functions, que agem com a chave do servidor em nome de um administrador
+create function public.admin_note_by(p_admin uuid, p_action text, p_target uuid, p_detail jsonb, p_ip text)
+returns void language sql security definer set search_path = '' as $$
+  insert into public.admin_log (admin_id, action, target_id, detail, ip) values (p_admin, p_action, p_target, p_detail, left(p_ip, 64))
+$$;
+
+-- Conta de teste: libera o e-mail no cadastro fechado. Quem cria a conta é a função "admin".
+create function public.admin_allow_email(p_email text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.admin_guard(true);
+  insert into public.signup_allowlist (email) values (lower(trim(p_email))) on conflict do nothing;
+end $$;
+
 -- 7) Permissões: as internas ninguém chama; as outras exigem login e passam pelo porteiro ---
-revoke all on function public.is_admin(), public.admin_guard(boolean), public.admin_note(text, uuid, jsonb), public.admin_subscription(uuid),
+revoke all on function public.admin_guard(boolean), public.admin_note(text, uuid, jsonb), public.admin_subscription(uuid),
   public.admin_summary(), public.admin_clients(text, text, int), public.admin_client(uuid), public.admin_requests(boolean, int),
   public.admin_log_page(bigint, uuid), public.admin_set_block(uuid, boolean, text), public.admin_set_quota(uuid, bigint),
-  public.admin_set_admin(uuid, boolean), public.admin_answer_request(bigint, text) from public, anon, authenticated;
-grant execute on function public.is_admin(), public.admin_summary(), public.admin_clients(text, text, int), public.admin_client(uuid),
+  public.admin_set_admin(uuid, boolean), public.admin_answer_request(bigint, text), public.admin_catalog_note(),
+  public.admin_note_by(uuid, text, uuid, jsonb, text), public.admin_allow_email(text) from public, anon, authenticated;
+grant execute on function public.admin_summary(), public.admin_clients(text, text, int), public.admin_client(uuid),
   public.admin_requests(boolean, int), public.admin_log_page(bigint, uuid), public.admin_set_block(uuid, boolean, text),
-  public.admin_set_quota(uuid, bigint), public.admin_set_admin(uuid, boolean), public.admin_answer_request(bigint, text) to authenticated;
+  public.admin_set_quota(uuid, bigint), public.admin_set_admin(uuid, boolean), public.admin_answer_request(bigint, text),
+  public.admin_allow_email(text) to authenticated;
+grant execute on function public.admin_note_by(uuid, text, uuid, jsonb, text) to service_role;
