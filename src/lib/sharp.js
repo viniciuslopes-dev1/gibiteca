@@ -3,16 +3,29 @@
 import { useEffect, useState } from 'react';
 import { bubbleArea, bubbleScale, fitPage } from './bubbleView.js';
 import { createQueue, STOPPED } from './sharpQueue.js';
-import { loadImage } from './bubbleShape.js';
-import modelUrl from '../assets/balloon-sharp.onnx?url';
-import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
-import wasmGpuUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
+import modelUrl from '../assets/balloon-sharp.bin?url';
 
 const MAX_INPUT = 450_000; // pixels: recortes maiores demorariam demais
-const urls = () => ({ model: new URL(modelUrl, location.href).href, wasm: new URL(wasmUrl, location.href).href, wasmGpu: new URL(wasmGpuUrl, location.href).href });
+const model = () => new URL(modelUrl, location.href).href;
+export const sharpSupported = () => typeof navigator !== 'undefined' && !!navigator.gpu;
+
+// Só uma página aberta em pixels por vez (são 13 a 26 MB cada), solta quando a fila para.
+let open = null; // {src, bmp: Promise<ImageBitmap>}
+function pageBitmap(src) {
+  if (open?.src !== src) {
+    closePage();
+    open = { src, bmp: fetch(src).then((r) => r.blob()).then((b) => createImageBitmap(b)) };
+  }
+  return open.bmp;
+}
+function closePage() {
+  open?.bmp.then((b) => b.close(), () => {});
+  open = null;
+}
 
 let worker = null, seq = 0;
 let slow = false; // aparelho lento: prepara menos balões, para não esquentar nem gastar bateria à toa
+let dead = false; // sem placa de vídeo, ou ela falhou duas vezes: não tenta mais
 const waiting = new Map();
 function getWorker() {
   if (!worker) {
@@ -32,9 +45,10 @@ function run(job) {
   const id = ++seq;
   let stopped = false;
   const promise = (async () => {
-    const im = await loadImage(job.src);
+    if (dead) return null;
+    const im = await pageBitmap(job.src);
     if (stopped) throw STOPPED;
-    const nw = im.naturalWidth, nh = im.naturalHeight, a = job.area;
+    const nw = im.width, nh = im.height, a = job.area;
     const x = Math.floor(a.x * nw), y = Math.floor(a.y * nh);
     const w = Math.min(nw, Math.ceil((a.x + a.w) * nw)) - x, h = Math.min(nh, Math.ceil((a.y + a.h) * nh)) - y;
     // quantos pixels da tela para cada pixel do arquivo
@@ -42,7 +56,7 @@ function run(job) {
     const scale = bubbleScale(a.w * page.width, a.h * page.height, job.zoom, innerWidth, innerHeight);
     const need = (page.width / nw) * scale * Math.min(devicePixelRatio || 1, 3);
     if (need < 1.1 || w * h > MAX_INPUT || w < 8 || h < 8) return null; // o arquivo já basta
-    const k = need > 2.6 ? 4 : 2;
+    const k = need > 2.6 && w * h < 150_000 ? 4 : 2;
 
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
@@ -52,10 +66,10 @@ function run(job) {
     const t0 = performance.now();
     const r = await new Promise((res) => {
       waiting.set(id, res);
-      getWorker().postMessage({ id, width: w, height: h, k, data, urls: urls() }, [data]);
+      getWorker().postMessage({ id, width: w, height: h, k, data, model: model() }, [data]);
     });
     if (r.stopped) throw STOPPED;
-    if (r.error) { console.warn('[balão nítido]', r.error); return null; }
+    if (r.error) { console.warn('[balão nítido]', r.error); dead = !!r.dead; return null; }
     slow = performance.now() - t0 > 1500;
     c.width = r.width; c.height = r.height;
     c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), 0, 0);
@@ -68,12 +82,13 @@ function run(job) {
   return { promise, stop() { stopped = true; if (waiting.has(id)) worker?.postMessage({ stop: id }); } };
 }
 
-const queue = createQueue(run, { max: 40, onEvict: (r) => URL.revokeObjectURL(r.url) });
+const queue = createQueue(run, { max: 24, onEvict: (r) => URL.revokeObjectURL(r.url), onIdle: closePage });
 export function planSharp(jobs, urgent) {
-  queue.plan(slow ? jobs.slice(0, 4) : jobs, urgent);
+  queue.plan(dead ? [] : slow ? jobs.slice(0, 4) : jobs, urgent);
 }
 export function closeSharp() {
   queue.clear();
+  closePage();
   // devolve a memória do modelo ao sair do leitor
   worker?.terminate(); worker = null;
   waiting.forEach((w) => w({ stopped: true })); waiting.clear();

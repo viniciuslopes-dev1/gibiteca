@@ -15,10 +15,7 @@ export const IconSliders = (p) => <I {...p} d="M4 21v-7M4 10V3M12 21v-9M12 8V3M2
 export const IconTrash = (p) => <I {...p} d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />;
 export const IconEdit = (p) => <I {...p} d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />;
 export const IconCheck = (p) => <I {...p} d="M20 6 9 17l-5-5" />;
-export const IconCloud = (p) => <I {...p} d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 0 0 4 12a4 4 0 0 0 1 7.9z" />;
 export const IconDownload = (p) => <I {...p} d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16" />;
-export const IconGrid = (p) => <I {...p} d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />;
-export const IconStack = (p) => <I {...p} d="m12 2 10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5" />;
 export const IconRefresh = (p) => <I {...p} d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" />;
 export const IconBook = (p) => <I {...p} d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" />;
 export const IconPanels = (p) => <I {...p}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 11h18M12 11v10" /></I>;
