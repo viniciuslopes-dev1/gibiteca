@@ -225,3 +225,15 @@ test('catálogo: administrador adiciona e apaga em lote; cliente não', async ()
   assert.deepEqual(ok(await service.from('comics').select('id').in('file_path', keys)), []);
   ok(await D.c.rpc('admin_set_admin', { p_user: B.id, p_admin: false }));
 });
+
+test('tirar do catálogo: some das outras contas, fica com quem enviou e nada é apagado', async () => {
+  const [hq] = ok(await D.c.from('comics').select('id, file_path').eq('in_catalog', true).eq('user_id', DONO).limit(1));
+  assert.deepEqual(ok(await A.c.from('comics').update({ in_catalog: false }).eq('id', hq.id).select('id')), []);
+  const out = { in_catalog: false, license: 'sem_licenca', license_note: null };
+  assert.equal(ok(await D.c.from('comics').update(out).in('id', [hq.id]).select('id')).length, 1);
+  assert.deepEqual(ok(await A.c.from('comics').select('id').eq('id', hq.id)), []);
+  assert.equal((await fn(A.c, 'r2', { action: 'get', keys: [hq.file_path] })).status, 403);
+  assert.equal((await fn(D.c, 'r2', { action: 'get', keys: [hq.file_path] })).status, 200);
+  assert.equal(ok(await D.c.rpc('admin_log_page'))[0].action, 'catalogo_editar');
+  ok(await D.c.from('comics').update({ in_catalog: true }).eq('id', hq.id).select('id'));
+});

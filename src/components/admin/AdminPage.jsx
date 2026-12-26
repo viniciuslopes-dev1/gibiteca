@@ -34,7 +34,7 @@ export default function AdminPage({ session, route }) {
             <nav className="seg" aria-label="Áreas">
               {TABS.map(([to, label]) => <button key={to} className={route === to ? 'on' : ''} aria-current={route === to ? 'page' : undefined} onClick={() => go(to)}>{label}</button>)}
             </nav>
-            {route === '/admin/pedidos' ? <Requests email={session.user.email} /> : route === '/admin/catalogo' ? <Catalog /> : route === '/admin/registro' ? <Log /> : <Clients email={session.user.email} />}
+            {route === '/admin/pedidos' ? <Requests email={session.user.email} /> : route === '/admin/catalogo' ? <Catalog me={session.user.id} /> : route === '/admin/registro' ? <Log /> : <Clients email={session.user.email} />}
           </>
         ))}
       </main>
@@ -304,14 +304,14 @@ function Client({ id, email }) {
 }
 
 // ---------- catálogo ----------
-function Catalog() {
+function Catalog({ me }) {
   const [all, setAll] = useState(null);
   const [err, setErr] = useState(null);
   const [text, setText] = useState('');
   const [license, setLicense] = useState('');
   const [picked, setPicked] = useState(new Set());
   const [limit, setLimit] = useState(100);
-  const [mode, setMode] = useState(null); // direito | apagar
+  const [mode, setMode] = useState(null); // direito | tirar | apagar
   const [form, setForm] = useState({ license: 'contrato', note: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
@@ -336,6 +336,8 @@ function Catalog() {
     catch (e) { setMsg({ ok: false, text: e.message }); }
     await load(); setBusy(false);
   };
+  const mine = chosen.filter((c) => c.user_id === me);
+  const hqs = (k) => `${k} ${k === 1 ? 'HQ' : 'HQs'}`;
   const n = chosen.length, count = `${n} ${n === 1 ? 'HQ' : 'HQs'}`;
   return (
     <>
@@ -356,6 +358,7 @@ function Catalog() {
               <strong>{count} {n === 1 ? 'selecionada' : 'selecionadas'}</strong>
               <div className="row-btns">
                 <button className="btn" onClick={() => setMode('direito')}>Marcar direito</button>
+                <button className="btn" onClick={() => setMode('tirar')}>Tirar</button>
                 <button className="btn danger" onClick={() => setMode('apagar')}>Apagar</button>
               </div>
             </>
@@ -373,6 +376,16 @@ function Catalog() {
                 <button className="btn primary" disabled={busy}>{busy ? 'Salvando…' : 'Salvar'}</button>
               </div>
             </form>
+          )}
+          {mode === 'tirar' && (
+            <>
+              <p>{mine.length ? `Tirar ${hqs(mine.length)} do catálogo sem apagar? As outras contas deixam de ver. Elas voltam para a sua estante, e o direito marcado é limpo.` : 'Nenhuma das selecionadas foi enviada por você.'}</p>
+              {mine.length > 0 && mine.length < n && <p className="muted small">{hqs(n - mine.length)} de outro administrador ficam: só quem enviou pode tirar.</p>}
+              <div className="row-btns">
+                <button className="btn" disabled={busy} onClick={() => setMode(null)}>Cancelar</button>
+                {mine.length > 0 && <button className="btn primary" disabled={busy} onClick={() => act(() => api.takeOutOfCatalog(mine), `${hqs(mine.length)} fora do catálogo.`)}>{busy ? 'Tirando…' : `Tirar ${hqs(mine.length)}`}</button>}
+              </div>
+            </>
           )}
           {mode === 'apagar' && (
             <>

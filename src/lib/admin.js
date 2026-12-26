@@ -46,6 +46,14 @@ export const setLicense = (list, license, note) => inBatches(list, async (part) 
   if (error) throw error;
   return data.length;
 });
+// Volta para a estante de quem enviou, sem apagar nada. O banco só deixa quem enviou fazer isso.
+// A licença volta ao padrão: ela só vale para HQ do catálogo.
+export const takeOutOfCatalog = (list) => inBatches(list, async (part) => {
+  const { data, error } = await sb().from('comics').update({ in_catalog: false, license: 'sem_licenca', license_note: null })
+    .in('id', part.map((c) => c.id)).select('id');
+  if (error) throw error;
+  return data.length;
+});
 export const deleteFromCatalog = (list) => inBatches(list, async (part) => {
   const { deleted } = await callFunction('r2', { action: 'delete', keys: part.map((c) => c.file_path) });
   if (deleted === part.length) await Promise.all(part.map((c) => removeCachedFile(c.id).catch(() => {})));
