@@ -1,4 +1,5 @@
 // Acesso às HQs: registros no Supabase, arquivos no Cloudflare R2, capas no bucket comics
+import { APP, IS_COPY, NS } from './appId.js';
 import { sb, BUCKET } from './supabase.js';
 import { openBook, makeCover, sniffFormat } from './formats.js';
 import { parseFileName } from './meta.js';
@@ -47,6 +48,8 @@ export async function isAdmin() {
   }
   return adminCheck.value;
 }
+// Na cópia, só o dono envia; no app à venda, cada cliente envia para a própria estante
+export const canUpload = async () => !IS_COPY || isAdmin();
 export async function canEdit(comic) {
   return comic.in_catalog ? isAdmin() : comic.user_id === (await myUserId());
 }
@@ -69,7 +72,7 @@ async function fetchAll(query) {
 export async function listComics() {
   const uid = await myUserId();
   const [comics, progress] = await Promise.all([
-    fetchAll(() => sb().from('comics').select('*').order('created_at', { ascending: false })),
+    fetchAll(() => sb().from('comics').select('*').eq('app', APP).order('created_at', { ascending: false })),
     fetchAll(() => sb().from('comic_progress').select('*').eq('user_id', uid)).catch(() => []),
   ]);
   const byId = new Map(progress.map((p) => [p.comic_id, p]));
@@ -117,7 +120,7 @@ export async function deleteComic(comic) {
 }
 
 // ---------- capas: URLs assinadas guardadas por alguns dias ----------
-const COVER_KEY = 'gibiteca.covers';
+const COVER_KEY = NS + '.covers';
 let coverCache = (() => { try { return JSON.parse(localStorage.getItem(COVER_KEY) || '{}'); } catch { return {}; } })();
 const COVER_TTL = 60 * 60 * 24 * 7; // 7 dias
 
@@ -182,7 +185,7 @@ export async function uploadComic(file, onStep) {
 
   const id = crypto.randomUUID();
   const ext = file.name.split('.').pop().toLowerCase();
-  const { url, contentType, filePath } = await r2('put', { comicId: id, ext: SAFE_EXT.has(ext) ? ext : format, size: file.size });
+  const { url, contentType, filePath } = await r2('put', { app: APP, comicId: id, ext: SAFE_EXT.has(ext) ? ext : format, size: file.size });
   const coverPath = filePath.replace(/[^/]+$/, 'cover.jpg');
   try {
     await putWithProgress(url, file, contentType, (p) => onStep?.({ step: 'Enviando…', progress: p }));
