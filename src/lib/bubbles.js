@@ -6,7 +6,7 @@ import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 
 // Versão do detector. Detecções salvas com versão menor (e não editadas à mão)
 // são refeitas na hora de abrir a página.
-export const DETECT_VERSION = 3; // 3: contorno exato (s) e falas encadeadas (g)
+export const DETECT_VERSION = 5; // 3: contorno exato (s) e falas encadeadas (g); 5: rabicho, divisa entre balões encostados, borda inteira
 const urls = () => ({ model: new URL(modelUrl, location.href).href, wasm: new URL(wasmUrl, location.href).href });
 
 let worker = null;
@@ -62,7 +62,7 @@ function unpack(row) {
 }
 // detecção antiga e não editada: vale refazer com o detector novo
 // v4 (IA de balões, desfeita): refaz também, com o detector de volta
-const stale = (u) => !u.edited && ((u.v || 1) < DETECT_VERSION || u.v === 4);
+const stale = (u) => !u.edited && (u.v || 1) < DETECT_VERSION;
 
 export async function getBubbles(comicId, page, getBlob, rtl) {
   const key = `${comicId}:${page}`;

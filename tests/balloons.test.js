@@ -116,3 +116,44 @@ test('onomatopeia grande solta na arte é ignorada; legenda na arte fica', () =>
   assert.equal(out[0].open, true);
   assert.ok(px(out[0], p).y1 < 100);
 });
+
+// rabicho: triângulo branco com contorno preto saindo de baixo do balão
+function tail(p, bx, by, tipX, tipY, half) {
+  const inTri = (x, y, s) => {
+    const t = (y - by) / (tipY - by);
+    if (t < 0 || t > 1) return false;
+    const cx = bx + (tipX - bx) * t, hw = half * (1 - t) + s;
+    return Math.abs(x - cx) <= hw;
+  };
+  for (let y = by - 4; y <= tipY + 3; y++) for (let x = bx - half - 4; x <= Math.max(bx, tipX) + half + 4; x++) {
+    if (inTri(x, y, 0)) set(p, x, y, [250, 250, 250]);
+    else if (inTri(x, y, 2) || (y > tipY && y <= tipY + 2 && Math.abs(x - tipX) <= 2)) set(p, x, y, [10, 10, 10]);
+  }
+}
+const inside = (s, W, H, x, y) => {
+  let c = false;
+  for (let i = 0, j = s.length - 2; i < s.length; j = i, i += 2) {
+    const xi = s[i] * W, yi = s[i + 1] * H, xj = s[j] * W, yj = s[j + 1] * H;
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+};
+
+test('o contorno leva o rabicho junto', () => {
+  const p = page(400, 320);
+  ellipse(p, 200, 130, 90, 50);
+  tail(p, 190, 172, 172, 215, 14);
+  const [b] = balloonsFromLines(p.px, p.W, p.H, text(p, 150, 110, 3, 100));
+  assert.ok(b.s, 'tem contorno');
+  assert.ok(inside(b.s, p.W, p.H, 175, 205), 'perto da ponta do rabicho fica dentro');
+  assert.ok(!inside(b.s, p.W, p.H, 215, 205), 'arte ao lado do rabicho fica fora');
+});
+
+test('linha comprida da arte encostada no balão não vira rabicho', () => {
+  const p = page(400, 320);
+  ellipse(p, 200, 130, 90, 50);
+  // faixa branca fina, de largura igual, saindo do balão até longe
+  for (let x = 285; x < 398; x++) for (let y = 126; y < 134; y++) set(p, x, y, (y === 126 || y === 127 || y === 132 || y === 133) ? [10, 10, 10] : [250, 250, 250]);
+  const [b] = balloonsFromLines(p.px, p.W, p.H, text(p, 150, 110, 3, 100));
+  assert.ok(!inside(b.s, p.W, p.H, 340, 130), 'a faixa fica fora');
+});
