@@ -1,6 +1,7 @@
 // Abre arquivos de HQ (CBZ/ZIP, CBR/RAR, CB7/7z, CBT/TAR e PDF) e entrega as páginas como imagens.
 import { unzipSync } from 'fflate';
 import { naturalCompare } from './natural.js';
+import { pdfRenderWidth, pageContent } from './pdfScale.js';
 
 const IMAGE_RE = /\.(jpe?g|png|gif|webp|avif|bmp|jxl)$/i;
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', jxl: 'image/jxl' };
@@ -116,7 +117,7 @@ async function openPdf(blob) {
   const lib = await loadPdf();
   const task = lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
   const doc = await task.promise;
-  const targetW = Math.min(2200, Math.round(Math.max(window.screen.width, window.screen.height) * Math.min(window.devicePixelRatio || 1, 2)));
+  const screenW = Math.min(2200, Math.round(Math.max(window.screen.width, window.screen.height) * Math.min(window.devicePixelRatio || 1, 2)));
   let chain = Promise.resolve(); // pdf.js renderiza melhor uma página por vez
   return {
     pageCount: doc.numPages,
@@ -124,7 +125,9 @@ async function openPdf(blob) {
       const job = chain.then(async () => {
         const page = await doc.getPage(i + 1);
         const v1 = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: targetW / v1.width });
+        const content = await page.getOperatorList().then((ops) => pageContent(ops, lib.OPS)).catch(() => ({ image: null }));
+        const width = pdfRenderWidth({ pageW: v1.width, pageH: v1.height, screenW, ...content });
+        const viewport = page.getViewport({ scale: width / v1.width });
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(viewport.width);
         canvas.height = Math.round(viewport.height);
@@ -133,7 +136,7 @@ async function openPdf(blob) {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvas, canvasContext: ctx, viewport }).promise;
         page.cleanup();
-        const out = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.9));
+        const out = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.95));
         canvas.width = canvas.height = 0;
         return out;
       });
