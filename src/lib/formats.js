@@ -1,6 +1,7 @@
 // Abre arquivos de HQ (CBZ/ZIP, CBR/RAR, CB7/7z, CBT/TAR e PDF) e entrega as páginas como imagens.
 import { unzipSync } from 'fflate';
 import { naturalCompare } from './natural.js';
+import { checkEntries, UnsafeFileError } from './limits.js';
 import { pdfRenderWidth, pageContent } from './pdfScale.js';
 
 const IMAGE_RE = /\.(jpe?g|png|gif|webp|avif|bmp|jxl)$/i;
@@ -29,7 +30,9 @@ export async function sniffFormat(blob, fileName = '') {
 async function openZip(blob) {
   const data = new Uint8Array(await blob.arrayBuffer());
   const names = [];
-  unzipSync(data, { filter: (f) => { if (isPageName(f.name)) names.push(f.name); return false; } });
+  const pages = [];
+  unzipSync(data, { filter: (f) => { if (isPageName(f.name)) { names.push(f.name); pages.push({ size: f.originalSize }); } return false; } });
+  checkEntries(pages);
   names.sort(naturalCompare);
   return {
     pageCount: names.length,
@@ -61,6 +64,7 @@ async function openLibarchive(blob) {
     .map((e) => ({ full: (e.path || '') + e.file.name, entry: e }))
     .filter((e) => isPageName(e.full))
     .sort((a, b) => naturalCompare(a.full, b.full));
+  try { checkEntries(list.map((e) => ({ size: e.entry.file.size }))); } catch (e) { archive.close?.(); throw e; }
   const index = new Map(list.map((e, i) => [e.full, i]));
   const waiters = list.map(() => {
     const w = { done: false };
@@ -117,6 +121,7 @@ async function openPdf(blob) {
   const lib = await loadPdf();
   const task = lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
   const doc = await task.promise;
+  try { checkEntries(Array(Math.min(doc.numPages, 1e5)).fill({ size: 0 })); } catch (e) { task.destroy?.(); throw e; }
   const screenW = Math.min(2200, Math.round(Math.max(window.screen.width, window.screen.height) * Math.min(window.devicePixelRatio || 1, 2)));
   let chain = Promise.resolve(); // pdf.js renderiza melhor uma página por vez
   return {
@@ -155,7 +160,7 @@ export async function openBook(blob, format) {
   let book;
   if (use === 'pdf') book = await openPdf(blob);
   else if (use === 'cbz') {
-    try { book = await openZip(blob); } catch { book = await openLibarchive(blob); }
+    try { book = await openZip(blob); } catch (e) { if (e instanceof UnsafeFileError) throw e; book = await openLibarchive(blob); }
   } else book = await openLibarchive(blob);
   if (!book.pageCount) throw new Error('Nenhuma página de imagem encontrada neste arquivo.');
 

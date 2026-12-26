@@ -1,12 +1,25 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { buildCsp } from './src/lib/csp.js';
+import { SUPABASE_URL } from './src/lib/projeto.js';
+
+// Só no build: o servidor de desenvolvimento do Vite precisa de scripts embutidos na página.
+const cspPlugin = (url) => ({
+  name: 'csp',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: buildCsp(url) }, injectTo: 'head-prepend' }],
+  },
+});
 
 // base relativo: funciona na raiz (Vercel/Netlify) e em subpasta (GitHub Pages)
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [
     react(),
+    cspPlugin(loadEnv(mode, process.cwd()).VITE_SUPABASE_URL || SUPABASE_URL),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icons/*.png', 'logo.svg', 'libarchive/*'],
@@ -46,4 +59,4 @@ export default defineConfig({
   ],
   worker: { format: 'es' },
   build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
-});
+}));
