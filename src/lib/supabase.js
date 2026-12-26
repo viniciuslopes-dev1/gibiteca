@@ -1,15 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
+import { SUPABASE_URL, SUPABASE_KEY } from './projeto.js';
 
 const LS_KEY = 'gibiteca.supabase';
 
-// Projeto "gibiteca" no Supabase. A chave publicável é feita para ficar no navegador;
-// quem protege os dados são as regras RLS (cada usuário só vê as próprias HQs).
-const DEFAULT_URL = 'https://qilzvabibnfhjeidwgim.supabase.co';
-const DEFAULT_KEY = 'sb_publishable_3Ww9im_wSZbJIm0eq2C4lA_GNnzNNtF';
-
 export function getConfig() {
-  const envUrl = import.meta.env.VITE_SUPABASE_URL || DEFAULT_URL;
-  const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY || DEFAULT_KEY;
+  const envUrl = import.meta.env.VITE_SUPABASE_URL || SUPABASE_URL;
+  const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY || SUPABASE_KEY;
   if (envUrl && envKey) return { url: envUrl, key: envKey, fromEnv: true };
   try {
     const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');

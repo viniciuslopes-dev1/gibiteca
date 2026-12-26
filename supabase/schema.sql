@@ -1,3 +1,4 @@
+-- Histórico. Para um banco novo, use as migrações de supabase/migrations, na ordem do nome.
 -- Gibiteca: banco e storage no Supabase
 -- Rode este arquivo inteiro no SQL Editor do seu projeto Supabase (uma vez só).
 
