@@ -23,6 +23,7 @@ export const DEFAULT_READER = {
   bubbleZoom: 2.2,
   bubbleShowPageFirst: true,
   bubbleDim: 0.72,
+  bubbleSharp: true,      // balão ampliado mais nítido (IA no aparelho)
   bubbleTogether: true,   // balões colados da mesma fala aparecem juntos
   // quadro a quadro (exclusivo com o balão a balão)
   panelMode: false,
