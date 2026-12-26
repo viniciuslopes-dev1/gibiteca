@@ -17,7 +17,7 @@ const ID = new RegExp(`^${UUID}$`);
 const REFUSALS: Record<string, [string, number]> = {
   so_leitura: ['Sua conta só lê esta estante.', 403],
   conta_encerrada: ['Esta conta está sendo encerrada.', 403],
-  sem_assinatura: ['Sua assinatura não está ativa. As HQs que você já tem continuam disponíveis. Para enviar novas, abra Configurações e veja a seção Assinatura.', 402],
+  sem_assinatura: ['Sua assinatura não está ativa. As HQs que você já tem continuam disponíveis. Para enviar novas, abra Configurações, Minha conta e veja a seção Assinatura.', 402],
   tamanho_invalido: ['O arquivo está vazio.', 400],
   arquivo_grande: ['O arquivo passa do tamanho máximo aceito.', 413],
   ja_enviado: ['Esta HQ já foi enviada.', 409],

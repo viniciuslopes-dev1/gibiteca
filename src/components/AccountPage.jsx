@@ -5,6 +5,7 @@ import { formatBytes } from '../lib/meta.js';
 import { saveFile } from '../lib/saveFile.js';
 import { go } from '../App.jsx';
 import CodeField from './CodeField.jsx';
+import SubscriptionSection from './SubscriptionSection.jsx';
 import { IconBack } from './icons.jsx';
 
 export default function AccountPage({ session }) {
@@ -16,6 +17,7 @@ export default function AccountPage({ session }) {
         <h2 className="topbar-title">Minha conta</h2>
       </header>
       <div className="settings-body">
+        <SubscriptionSection />
         <Space />
         <EmailSection email={email} />
         <PasswordSection email={email} />
