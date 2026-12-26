@@ -97,9 +97,7 @@ export async function updateComic(id, patch, current) {
 }
 
 export async function deleteComic(comic) {
-  await r2('delete', { keys: [comic.file_path] }); // apaga o arquivo e a capa
-  const { error } = await sb().from('comics').delete().eq('id', comic.id);
-  if (error) throw error;
+  await r2('delete', { keys: [comic.file_path] }); // o servidor apaga a linha, o arquivo e a capa
   await removeCachedFile(comic.id);
 }
 
@@ -188,8 +186,10 @@ export async function uploadComic(file, onStep) {
     onStep?.({ step: 'Pronto', progress: 1 });
     return data;
   } catch (e) {
-    // devolve o espaço reservado; se nem isso der, o servidor solta a reserva em um dia
-    await r2('delete', { keys: [filePath] }).catch(() => {});
+    // Se a HQ entrou na estante e só a resposta se perdeu, o servidor avisa e nada é apagado.
+    // Sem resposta nem para isto, a faxina do servidor cuida da reserva depois.
+    const undo = await r2('cancel', { comicId: id }).catch(() => null);
+    if (undo?.kept) return getComic(id);
     throw e;
   }
 }

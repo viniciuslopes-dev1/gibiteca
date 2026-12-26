@@ -16,11 +16,11 @@ const ID = new RegExp(`^${UUID}$`);
 
 const REFUSALS: Record<string, [string, number]> = {
   conta_encerrada: ['Esta conta está sendo encerrada.', 403],
-  sem_assinatura: ['Sua assinatura não está ativa. As HQs que você já tem continuam disponíveis; para enviar novas, renove a assinatura.', 402],
+  sem_assinatura: ['Sua assinatura não está ativa. As HQs que você já tem continuam disponíveis. Para enviar novas, abra Configurações e veja a seção Assinatura.', 402],
   tamanho_invalido: ['O arquivo está vazio.', 400],
   arquivo_grande: ['O arquivo passa do tamanho máximo aceito.', 413],
   ja_enviado: ['Esta HQ já foi enviada.', 409],
-  sem_espaco: ['Não há espaço na sua conta para esta HQ. Exclua alguma da estante e tente de novo.', 413],
+  sem_espaco: ['Não há espaço na sua conta para esta HQ. Exclua alguma da estante. O espaço de uma HQ enviada há pouco volta em até uma hora.', 413],
   muitos_arquivos: ['Sua estante chegou ao número máximo de HQs.', 413],
 };
 
@@ -62,17 +62,17 @@ async function confirm(c: Caller, body: Record<string, unknown>) {
   const row = { user_id: c.id, comic_id: id };
   const { data: up, error } = await c.sb.from('uploads').select('*').match(row).maybeSingle();
   if (error) throw error;
-  if (!up) throw new Refused('Envio não encontrado', 404);
+  if (!up || up.status === 'released') throw new Refused('Envio não encontrado', 404);
   if (up.status === 'stored') return { ok: true, size: up.size_bytes };
   const size = await r2.sizeOf(up.object_key);
   if (size === null) throw new Refused('O arquivo não chegou inteiro. Tente enviar de novo.', 409, 'nao_chegou');
   if (size !== up.size_bytes) {
-    await r2.remove(up.object_key);
-    await c.sb.from('uploads').delete().match(row);
+    await release(c, up.object_key);
     throw new Refused('O arquivo recebido não confere com o enviado.', 409, 'nao_confere');
   }
-  const done = await c.sb.from('uploads').update({ status: 'stored' }).match(row);
+  const done = await c.sb.from('uploads').update({ status: 'stored' }).match({ ...row, status: 'reserved' }).select('comic_id');
   if (done.error) throw done.error;
+  if (!done.data.length) throw new Refused('Envio não encontrado', 404);
   return { ok: true, size };
 }
 
@@ -84,22 +84,48 @@ async function get(c: Caller, body: Record<string, unknown>) {
     const { data } = await c.sb.from('library_members').select('owner_id').ilike('member_email', c.email.replace(/[\\%_]/g, '\\$&'));
     owners.push(...(data || []).map((m) => m.owner_id));
   }
-  return { urls: await Promise.all(keysOf(body.keys, owners).map(r2.signGet)) };
+  const keys = keysOf(body.keys, owners);
+  // só arquivo conferido: um envio não confirmado não serve de depósito
+  const { data, error } = await c.sb.from('uploads').select('object_key').eq('status', 'stored').in('object_key', keys);
+  if (error) throw error;
+  const stored = new Set(data.map((u) => u.object_key));
+  if (keys.some((k) => !stored.has(k))) throw new Refused('Este arquivo não está mais na estante.', 404, 'nao_encontrado');
+  return { urls: await Promise.all(keys.map(r2.signGet)) };
 }
 
+// Tira a HQ da estante e apaga o arquivo e a capa. A linha em uploads fica como "released" até
+// a faxina: se algo falhar no meio, ou um envio antigo chegar depois, ela apaga de novo.
 async function del(c: Caller, body: Record<string, unknown>) {
-  const keys = keysOf(body.keys, [c.id]);
-  for (const key of keys) {
-    await r2.remove(key);
-    const cover = await c.sb.storage.from('comics').remove([key.replace(/[^/]+$/, 'cover.jpg')]);
-    if (cover.error) throw cover.error;
-    const { error } = await c.sb.from('uploads').delete().match({ user_id: c.id, object_key: key });
-    if (error) throw error;
+  for (const key of keysOf(body.keys, [c.id])) {
+    const row = await c.sb.from('comics').delete().match({ user_id: c.id, file_path: key });
+    if (row.error) throw row.error;
+    await release(c, key);
   }
   return { ok: true };
 }
 
-const actions: Record<string, (c: Caller, body: Record<string, unknown>) => Promise<unknown>> = { put, confirm, get, delete: del };
+async function release(c: Caller, key: string) {
+  const { error } = await c.sb.from('uploads').update({ status: 'released' }).match({ user_id: c.id, object_key: key });
+  if (error) throw error;
+  await r2.remove(key);
+  const cover = await c.sb.storage.from('comics').remove([key.replace(/[^/]+$/, 'cover.jpg')]);
+  if (cover.error) throw cover.error;
+}
+
+// Desiste de um envio que falhou. Se a HQ chegou a entrar na estante (a resposta se perdeu no
+// caminho), nada é apagado.
+async function cancel(c: Caller, body: Record<string, unknown>) {
+  const id = comicId(body.comicId);
+  const comic = await c.sb.from('comics').select('id').match({ user_id: c.id, id }).maybeSingle();
+  if (comic.error) throw comic.error;
+  if (comic.data) return { ok: true, kept: true };
+  const { data: up, error } = await c.sb.from('uploads').select('object_key').match({ user_id: c.id, comic_id: id }).maybeSingle();
+  if (error) throw error;
+  if (up) await release(c, up.object_key);
+  return { ok: true, kept: false };
+}
+
+const actions: Record<string, (c: Caller, body: Record<string, unknown>) => Promise<unknown>> = { put, confirm, cancel, get, delete: del };
 
 serve('r2', async (body, req) => {
   if (body.action === 'status') return { configured: r2.configured }; // usado por versões antigas do app

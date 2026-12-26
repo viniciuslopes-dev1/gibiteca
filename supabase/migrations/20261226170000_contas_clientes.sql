@@ -78,16 +78,18 @@ on conflict do nothing;
 
 -- 4) Arquivos enviados: é daqui que sai o espaço usado -----------------------
 -- O tamanho é o que o servidor assinou e conferiu no R2, não o que o app declara.
+-- Cada linha é um arquivo no R2 e a linha só some depois que o link de envio venceu:
+--   reserved = link entregue; stored = conferido; released = apagado, esperando a faxina.
 create table public.uploads (
   user_id    uuid not null references auth.users (id) on delete cascade,
   comic_id   uuid not null,
   object_key text not null unique,
   size_bytes bigint not null check (size_bytes >= 0),
-  status     text not null default 'reserved' check (status in ('reserved', 'stored')),
+  status     text not null default 'reserved' check (status in ('reserved', 'stored', 'released')),
   created_at timestamptz not null default now(),
   primary key (user_id, comic_id)
 );
-create index uploads_reserved_idx on public.uploads (created_at) where status = 'reserved';
+create index uploads_pending_idx on public.uploads (created_at) where status <> 'stored';
 alter table public.uploads enable row level security;
 revoke all on public.uploads from public, anon, authenticated;
 grant select on public.uploads to authenticated;
@@ -99,6 +101,15 @@ insert into public.uploads (user_id, comic_id, object_key, size_bytes, status, c
 select user_id, id, file_path, coalesce(file_size, 0), 'stored', created_at
 from public.comics where storage = 'r2'
 on conflict do nothing;
+
+-- Um arquivo apagado ainda ocupa espaço até uma hora depois do envio: antes disso, um link de
+-- envio usado de novo poderia gravar um arquivo que ninguém conta.
+create or replace function public.upload_counts(u public.uploads)
+returns boolean language sql stable set search_path = '' as $$
+  select u.status <> 'released' or u.created_at > now() - interval '1 hour'
+$$;
+revoke execute on function public.upload_counts(public.uploads) from public, anon;
+grant execute on function public.upload_counts(public.uploads) to authenticated, service_role;
 
 -- Reserva espaço antes de assinar o link de envio. Devolve 'ok' ou o motivo da recusa.
 create or replace function public.reserve_upload(p_user uuid, p_comic uuid, p_key text, p_size bigint)
@@ -118,15 +129,21 @@ begin
   if p_size is null or p_size <= 0 then return 'tamanho_invalido'; end if;
   if p_size > cfg.max_file_bytes then return 'arquivo_grande'; end if;
   select * into old from public.uploads where user_id = p_user and comic_id = p_comic;
-  if found and old.status = 'stored' then return 'ja_enviado'; end if;
+  if found then
+    -- repetir o mesmo pedido é permitido; trocar tamanho ou formato pede outra HQ,
+    -- senão o link anterior gravaria um arquivo fora da conta
+    if old.status = 'reserved' and old.object_key = p_key and old.size_bytes = p_size then
+      update public.uploads set created_at = now() where user_id = p_user and comic_id = p_comic;
+      return 'ok';
+    end if;
+    return 'ja_enviado';
+  end if;
   select coalesce(sum(size_bytes), 0), count(*) into used, n
-    from public.uploads where user_id = p_user and comic_id <> p_comic;
+    from public.uploads u where u.user_id = p_user and public.upload_counts(u);
   if acc.quota_bytes is not null and used + p_size > acc.quota_bytes then return 'sem_espaco'; end if;
   if acc.quota_bytes is not null and n >= cfg.max_files then return 'muitos_arquivos'; end if;
   insert into public.uploads (user_id, comic_id, object_key, size_bytes)
-  values (p_user, p_comic, p_key, p_size)
-  on conflict (user_id, comic_id) do update
-    set object_key = excluded.object_key, size_bytes = excluded.size_bytes, created_at = now();
+  values (p_user, p_comic, p_key, p_size);
   return 'ok';
 end $$;
 revoke execute on function public.reserve_upload(uuid, uuid, text, bigint) from public, anon, authenticated;
@@ -138,9 +155,9 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
   select jsonb_build_object(
     'quota', (select quota_bytes from public.accounts where user_id = (select auth.uid())),
     'used',  coalesce(sum(u.size_bytes), 0),
-    'files', count(*),
+    'files', count(*) filter (where u.status = 'stored'),
     'max_file', (select max_file_bytes from public.app_config))
-  from public.uploads u where u.user_id = (select auth.uid())
+  from public.uploads u where u.user_id = (select auth.uid()) and public.upload_counts(u)
 $$;
 revoke execute on function public.account_usage() from public, anon;
 grant execute on function public.account_usage() to authenticated;
@@ -216,9 +233,9 @@ update storage.buckets set file_size_limit = 2 * 1024 * 1024, allowed_mime_types
 create policy "comics bucket: so capas (cria)" on storage.objects as restrictive for insert to anon, authenticated
   with check (bucket_id <> 'comics' or exists (
     select 1 from public.uploads u
-    where u.user_id = (select auth.uid()) and storage.objects.name = u.user_id::text || '/' || u.comic_id::text || '/cover.jpg'));
+    where u.user_id = (select auth.uid()) and u.status <> 'released' and storage.objects.name = u.user_id::text || '/' || u.comic_id::text || '/cover.jpg'));
 create policy "comics bucket: so capas (altera)" on storage.objects as restrictive for update to anon, authenticated
   using (true)
   with check (bucket_id <> 'comics' or exists (
     select 1 from public.uploads u
-    where u.user_id = (select auth.uid()) and storage.objects.name = u.user_id::text || '/' || u.comic_id::text || '/cover.jpg'));
+    where u.user_id = (select auth.uid()) and u.status <> 'released' and storage.objects.name = u.user_id::text || '/' || u.comic_id::text || '/cover.jpg'));

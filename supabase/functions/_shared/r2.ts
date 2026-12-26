@@ -19,8 +19,10 @@ async function presign(method: string, url: URL, expires: number, headers: Recor
   return signed.url.toString();
 }
 
+// o prazo vale para começar o envio, que o app faz logo em seguida
+const PUT_SECONDS = 300;
 export const signPut = (key: string, size: number, type: string) =>
-  presign('PUT', new URL(objUrl(key)), 3600, { 'content-length': String(size), 'content-type': type });
+  presign('PUT', new URL(objUrl(key)), PUT_SECONDS, { 'content-length': String(size), 'content-type': type });
 
 export function signGet(key: string) {
   const url = new URL(objUrl(key));

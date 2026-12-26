@@ -183,6 +183,35 @@ test('limite de espaço: recusa o que não cabe, inclusive em envios simultâneo
   for (const ext of ['html', 'svg', 'constructor', '../x']) assert.equal((await fn(A.c, 'r2', { action: 'put', comicId: crypto.randomUUID(), ext, size: 10 })).status, 400);
 });
 
+test('trocar de formato ou apagar e reenviar não guarda arquivo fora da conta', async () => {
+  const u = await newClient('esperto');
+  ok(await admin.from('accounts').update({ quota_bytes: 1000 }).eq('user_id', u.id));
+  const comicId = crypto.randomUUID();
+  const put = (ext, size = 600) => fn(u.c, 'r2', { action: 'put', comicId, ext, size });
+  const r = await put('pdf');
+  assert.equal(r.status, 200);
+  assert.equal((await put('pdf')).status, 200); // repetir o mesmo pedido pode
+  for (const [ext, size] of [['cbz', 600], ['tar', 600], ['pdf', 5]]) assert.equal((await put(ext, size)).code, 'ja_enviado');
+  assert.equal((await fn(u.c, 'r2', { action: 'delete', keys: [r.filePath] })).status, 200);
+  await putFile(r, new Uint8Array(600)); // o link ainda vale: o arquivo entra, mas segue contado e inacessível
+  assert.equal((await fn(u.c, 'r2', { action: 'get', keys: [r.filePath] })).status, 404);
+  assert.equal((await fn(u.c, 'r2', { action: 'confirm', comicId })).status, 404);
+  assert.equal((await fn(u.c, 'r2', { action: 'put', comicId: crypto.randomUUID(), ext: 'pdf', size: 600 })).code, 'sem_espaco');
+  // e a faxina apaga
+  ok(await admin.from('uploads').update({ created_at: new Date(Date.now() - 30 * 3600e3).toISOString() }).eq('comic_id', comicId));
+  await fn(u.c, 'r2', { action: 'put', comicId: crypto.randomUUID(), ext: 'pdf', size: 1 });
+  for (let i = 0; i < 40 && (await r2Keys()).includes(r.filePath); i++) await new Promise((s) => setTimeout(s, 250));
+  assert.ok(!(await r2Keys()).includes(r.filePath));
+});
+
+test('desistir de um envio não apaga HQ que já entrou na estante', async () => {
+  assert.equal((await fn(A.c, 'r2', { action: 'cancel', comicId: hqA.id })).kept, true);
+  assert.ok((await r2Keys()).includes(hqA.key));
+  const comicId = crypto.randomUUID();
+  await fn(A.c, 'r2', { action: 'put', comicId, ext: 'pdf', size: 10 });
+  assert.equal((await fn(A.c, 'r2', { action: 'cancel', comicId })).kept, false);
+});
+
 test('link de envio só aceita o tamanho e o tipo reservados', async () => {
   const comicId = crypto.randomUUID();
   const r = await fn(A.c, 'r2', { action: 'put', comicId, ext: 'pdf', size: 10 });
@@ -213,7 +242,11 @@ test('apagar uma HQ devolve o espaço e apaga o arquivo', async () => {
   const antes = ok(await A.c.rpc('account_usage')).used;
   const h = await upload(A, 777);
   assert.equal((await fn(A.c, 'r2', { action: 'delete', keys: [h.key] })).status, 200);
-  ok(await A.c.from('comics').delete().eq('id', h.id));
+  assert.deepEqual(ok(await A.c.from('comics').select('id').eq('id', h.id)), []);
+  assert.equal((await fn(A.c, 'r2', { action: 'get', keys: [h.key] })).status, 404);
+  // o espaço volta uma hora depois do envio, quando o link já não serve
+  assert.equal(ok(await A.c.rpc('account_usage')).used, antes + 777);
+  ok(await admin.from('uploads').update({ created_at: new Date(Date.now() - 2 * 3600e3).toISOString() }).eq('comic_id', h.id));
   assert.equal(ok(await A.c.rpc('account_usage')).used, antes);
   assert.ok(!(await r2Keys()).includes(h.key));
 });

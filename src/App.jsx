@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { sb, getConfig } from './lib/supabase.js';
+import { sb, getConfig, storedSession } from './lib/supabase.js';
 import { claimDevice } from './lib/account.js';
 import Auth from './components/Auth.jsx';
 import NewPassword from './components/NewPassword.jsx';
@@ -33,7 +33,8 @@ export default function App() {
     if (!configured) return;
     const client = sb();
     // o primeiro evento (INITIAL_SESSION) traz a sessão guardada
-    const { data } = client.auth.onAuthStateChange((event, s) => {
+    const { data } = client.auth.onAuthStateChange((event, fresh) => {
+      const s = fresh || (event === 'INITIAL_SESSION' ? storedSession() : null); // abrir offline
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
       // antes de mostrar a estante, tira do aparelho o que for de outra conta
       if (s) claimDevice(s.user.id).finally(() => setSession(s)); else { setRecovering(false); setSession(null); }

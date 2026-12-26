@@ -56,7 +56,9 @@ export async function confirmEmailChange(email, token) {
 
 // ---------- sair ----------
 export async function signOut(scope = 'local') {
-  check(await sb().auth.signOut({ scope }));
+  const { error } = await sb().auth.signOut({ scope });
+  // sem internet, este aparelho sai do mesmo jeito; sair de todos depende do servidor
+  if (error && scope !== 'local') throw error;
   await clearLocalData();
   localStorage.removeItem(UID_KEY);
   location.hash = '';

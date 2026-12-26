@@ -35,7 +35,7 @@ export async function finishDeletion(sb: Admin, userId: string) {
 }
 
 // Roda de carona nos envios: termina exclusões interrompidas, repassa o R2 um dia depois
-// (um link de envio ainda válido pode ter gravado algo) e solta reservas abandonadas.
+// (um envio em andamento pode ter gravado algo) e apaga de vez reservas abandonadas e HQs excluídas.
 export async function sweep(sb: Admin) {
   const { data: gone } = await sb.from('account_deletions').select('*').is('swept_at', null)
     .or(`requested_at.lt.${ago(26 * HOUR)},and(completed_at.is.null,requested_at.lt.${ago(HOUR)})`).limit(3);
@@ -43,9 +43,9 @@ export async function sweep(sb: Admin) {
     await finishDeletion(sb, d.user_id);
     if (d.requested_at < ago(26 * HOUR)) await sb.from('account_deletions').update({ swept_at: new Date().toISOString() }).eq('user_id', d.user_id);
   }
-  const { data: stale } = await sb.from('uploads').select('user_id, comic_id, object_key').eq('status', 'reserved').lt('created_at', ago(26 * HOUR)).limit(20);
+  const { data: stale } = await sb.from('uploads').select('user_id, comic_id, object_key').neq('status', 'stored').lt('created_at', ago(26 * HOUR)).limit(20);
   for (const u of stale || []) {
     await r2.remove(u.object_key);
-    await sb.from('uploads').delete().match({ user_id: u.user_id, comic_id: u.comic_id, status: 'reserved' });
+    await sb.from('uploads').delete().match({ user_id: u.user_id, comic_id: u.comic_id }).neq('status', 'stored');
   }
 }
