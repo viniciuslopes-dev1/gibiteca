@@ -72,6 +72,17 @@ Para abrir ao público, no painel do Supabase:
 
 Testes contra um Supabase local (precisa de Docker): `tests/integration/up.sh && npm run test:integration`.
 
+### Banco novo
+
+O app à venda vai para um projeto Supabase próprio; o atual fica com a cópia de uso pessoal. Em um banco vazio:
+
+1. Rode as migrações de `supabase/migrations/` em ordem de nome.
+2. No R2, crie um bucket e um token só para o app à venda. Coloque nos segredos do projeto novo, com o nome do bucket em `R2_BUCKET`.
+3. Publique as Edge Functions de `supabase/functions/`.
+4. Faça as configurações de autenticação listadas acima.
+5. Rode `supabase/primeiro-admin.sql` para liberar o seu e-mail, crie a conta e rode de novo: ela vira administradora.
+6. No mesmo PR, troque a URL e a chave em `src/lib/supabase.js` e os nomes guardados no aparelho (`gibiteca.*`, `gibiteca-files`, `gibiteca-misc`). A cópia pessoal fica no mesmo domínio e usa os nomes antigos: com nomes iguais, sair da conta em um app apaga as HQs baixadas do outro.
+
 ## Cloudflare R2
 
 1. Na Cloudflare, ative o R2 e crie o bucket `gibiteca`.
