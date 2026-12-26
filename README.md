@@ -72,17 +72,6 @@ Para abrir ao público, no painel do Supabase:
 
 Testes contra um Supabase local (precisa de Docker): `tests/integration/up.sh && npm run test:integration`.
 
-### Banco novo
-
-O app à venda vai para um projeto Supabase próprio; o atual fica com a cópia de uso pessoal. Em um banco vazio:
-
-1. Rode as migrações de `supabase/migrations/` em ordem de nome.
-2. No R2, crie um bucket e um token só para o app à venda. Coloque nos segredos do projeto novo, com o nome do bucket em `R2_BUCKET`.
-3. Publique as Edge Functions de `supabase/functions/`.
-4. Faça as configurações de autenticação listadas acima.
-5. Rode `supabase/primeiro-admin.sql` para liberar o seu e-mail, crie a conta e rode de novo: ela vira administradora.
-6. No mesmo PR, troque a URL e a chave em `src/lib/supabase.js` e os nomes guardados no aparelho (`gibiteca.*`, `gibiteca-files`, `gibiteca-misc`). A cópia pessoal fica no mesmo domínio e usa os nomes antigos: com nomes iguais, sair da conta em um app apaga as HQs baixadas do outro.
-
 ## Cloudflare R2
 
 1. Na Cloudflare, ative o R2 e crie o bucket `gibiteca`.
@@ -92,3 +81,16 @@ O app à venda vai para um projeto Supabase próprio; o atual fica com a cópia 
    ```
 3. Em R2 → Manage API tokens, crie um token "Object Read & Write" só para esse bucket.
 4. No Supabase, em Edge Functions → Secrets, crie `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (e `R2_BUCKET`, se o nome não for `gibiteca`).
+
+### Dois armazenamentos
+
+O mesmo Supabase usa dois buckets, em contas separadas da Cloudflare. `uploads.store` diz onde está cada arquivo.
+
+| | Guarda | Segredos | Bucket padrão |
+|---|---|---|---|
+| `app` | o que os clientes enviam | `R2_APP_ACCOUNT_ID`, `R2_APP_ACCESS_KEY_ID`, `R2_APP_SECRET_ACCESS_KEY`, `R2_APP_BUCKET` | `hqverso` |
+| `pessoal` | a estante pessoal do dono | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | `gibiteca` |
+
+- Enquanto os segredos `R2_APP_*` não existirem, tudo vai para o `pessoal`. Quando existirem, os envios novos vão para o `app`; nada muda de lugar.
+- **Não troque os valores de `R2_*`**: as HQs antigas parariam de abrir.
+- A cópia de uso pessoal envia para o `pessoal` mandando `pessoal: true` na ação `put`. Só administradores podem.

@@ -38,13 +38,15 @@ http.createServer((req, res) => {
     const send = (code, body = '', h = {}) => { res.writeHead(code, { ...cors, ...h }); res.end(body); };
     if (req.method === 'OPTIONS') return send(200);
     // porta dos fundos dos testes: ver e plantar arquivos sem assinatura
-    if (url.pathname === '/_keys') return send(200, JSON.stringify([...store.keys()]));
-    if (url.pathname === '/_plant') { store.set(url.searchParams.get('key'), Buffer.concat(chunks)); return send(200); }
+    const bucket = url.searchParams.get('bucket');
+    if (url.pathname === '/_keys') return send(200, JSON.stringify([...store.keys()].filter((k) => !bucket || k.startsWith(bucket + '/')).map((k) => k.slice(k.indexOf('/') + 1))));
+    if (url.pathname === '/_plant') { store.set(`${bucket || 'gibiteca'}/${url.searchParams.get('key')}`, Buffer.concat(chunks)); return send(200); }
     if (!valid(req, url)) return send(403, 'SignatureDoesNotMatch');
-    const key = decodeURIComponent(url.pathname.split('/').slice(2).join('/'));
-    if (!key) {
-      const found = [...store].filter(([k]) => k.startsWith(url.searchParams.get('prefix') || '')).slice(0, 1000);
-      return send(200, `<ListBucketResult>${found.map(([k, v]) => `<Contents><Key>${k}</Key><Size>${v.length}</Size></Contents>`).join('')}</ListBucketResult>`);
+    const [, inBucket, ...rest] = decodeURIComponent(url.pathname).split('/');
+    const key = `${inBucket}/${rest.join('/')}`;
+    if (!rest.join('/')) {
+      const found = [...store].filter(([k]) => k.startsWith(key + (url.searchParams.get('prefix') || ''))).slice(0, 1000);
+      return send(200, `<ListBucketResult>${found.map(([k, v]) => `<Contents><Key>${k.slice(key.length)}</Key><Size>${v.length}</Size></Contents>`).join('')}</ListBucketResult>`);
     }
     if (req.method === 'PUT') { store.set(key, Buffer.concat(chunks)); return send(200); }
     if (req.method === 'DELETE') { store.delete(key); return send(204); }
