@@ -43,6 +43,9 @@ export async function sweep(sb: Admin) {
     await finishDeletion(sb, d.user_id);
     if (d.requested_at < ago(26 * HOUR)) await sb.from('account_deletions').update({ swept_at: new Date().toISOString() }).eq('user_id', d.user_id);
   }
+  // prazo prometido na política de privacidade: 5 anos
+  const old = await sb.from('account_deletions').delete().not('swept_at', 'is', null).lt('requested_at', ago(5 * 365.25 * 24 * HOUR));
+  if (old.error) throw old.error;
   const { data: stale } = await sb.from('uploads').select('user_id, comic_id, object_key').neq('status', 'stored').lt('created_at', ago(26 * HOUR)).limit(20);
   for (const u of stale || []) {
     await r2.remove(u.object_key);

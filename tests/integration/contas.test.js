@@ -297,6 +297,8 @@ test('faxina termina exclusão interrompida e solta reserva abandonada', async (
   await fetch(`${R2}/_plant?key=${u.id}/${crypto.randomUUID()}/comic.pdf`, { method: 'POST', body: 'x' });
   ok(await admin.rpc('start_account_deletion', { p_user: u.id }));
   ok(await admin.from('account_deletions').update({ requested_at: old }).eq('user_id', u.id));
+  const antigo = crypto.randomUUID(), recente = crypto.randomUUID(), anos = (n) => new Date(Date.now() - n * 366 * 24 * 3600e3).toISOString();
+  ok(await admin.from('account_deletions').insert([[antigo, 6], [recente, 4]].map(([user_id, n]) => ({ user_id, requested_at: anos(n), completed_at: anos(n), swept_at: anos(n) }))));
   const comicId = crypto.randomUUID();
   await fn(A.c, 'r2', { action: 'put', comicId, ext: 'pdf', size: 9 });
   ok(await admin.from('uploads').update({ created_at: old }).eq('comic_id', comicId));
@@ -308,6 +310,7 @@ test('faxina termina exclusão interrompida e solta reserva abandonada', async (
     await new Promise((r) => setTimeout(r, 250));
   }
   assert.ok(row.completed_at && row.swept_at);
+  assert.deepEqual(ok(await admin.from('account_deletions').select('user_id').in('user_id', [antigo, recente])).map((r) => r.user_id), [recente]);
   assert.ok((await admin.auth.admin.getUserById(u.id)).error);
   assert.deepEqual(ok(await admin.from('uploads').select('comic_id').eq('comic_id', comicId)), []);
 });
