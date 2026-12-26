@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { updateComic, deleteComic, downloadComic, myUserId, isOwner } from '../lib/library.js';
-import { removeCachedFile } from '../lib/cache.js';
+import { removeCachedFile, getCachedFile } from '../lib/cache.js';
+import { saveFile } from '../lib/saveFile.js';
 import { formatBytes } from '../lib/meta.js';
 import { go } from '../App.jsx';
 import { IconClose, IconStar, IconTrash, IconCheck, IconBook, IconDownload, IconRefresh } from './icons.jsx';
@@ -65,6 +66,7 @@ export default function ComicSheet({ comic, cover, offline, onClose, onChanged, 
               {offline
                 ? <button className="act" onClick={() => run('off', async () => { await removeCachedFile(comic.id); onOfflineChange(comic.id, false); })}><IconDownload />Tirar do aparelho</button>
                 : <button className="act" onClick={() => run('dl', async () => { await downloadComic(comic); onOfflineChange(comic.id, true); })}><IconDownload />{busy === 'dl' ? 'Baixando…' : 'Baixar para ler offline'}</button>}
+              {owner && <button className="act" onClick={() => run('save-file', async () => { const blob = (await getCachedFile(comic.id)) || (await downloadComic(comic)); onOfflineChange(comic.id, true); await saveFile(blob, `${comic.title}.${comic.file_path.split('.').pop()}`); })}><IconDownload />{busy === 'save-file' ? 'Baixando…' : 'Salvar o arquivo original'}</button>}
               {owner && <button className="act danger" onClick={() => { if (confirm(`Excluir "${comic.title}"? A HQ sai da estante e o arquivo é apagado da nuvem. Não dá para desfazer.`)) run('del', async () => { await deleteComic(comic); onChanged(comic, true); }); }}><IconTrash />Excluir</button>}
             </div>
           </div>
