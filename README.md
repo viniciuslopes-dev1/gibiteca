@@ -29,7 +29,7 @@ Leitor de HQs em PWA para instalar no iPhone, com estante e progresso salvos no 
 | Banco | Supabase: tabelas `comics` e `comic_bubbles` com RLS, bucket privado `comics` |
 | Arquivos das HQs | Cloudflare R2 (10 GB grátis) via links assinados da Edge Function `supabase/functions/r2`; sem R2, caem no storage do Supabase (TUS, partes de 45 MB) |
 
-O esquema do banco está em [`supabase/schema.sql`](supabase/schema.sql).
+O banco nasce das migrações em [`supabase/migrations`](supabase/migrations), aplicadas na ordem do nome num projeto Supabase vazio. O endereço e a chave pública do projeto ficam em [`src/lib/projeto.js`](src/lib/projeto.js).
 
 ## Rodar no computador
 
