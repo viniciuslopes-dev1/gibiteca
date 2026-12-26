@@ -120,8 +120,9 @@ test('envio completo: reserva, confere, grava e conta no espaço', async () => {
   assert.equal(file.status, 200); assert.equal((await file.arrayBuffer()).byteLength, 1234);
 });
 
-test('cliente não vê, baixa, altera nem apaga nada de outro cliente ou do dono', async () => {
+test('cliente não vê, baixa, altera nem apaga nada de outro cliente ou da estante própria do dono', async () => {
   const donoCover = `${DONO}/${HQ_DONO}/cover.jpg`;
+  ok(await admin.from('comics').update({ in_catalog: false }).eq('id', HQ_DONO));
   for (const [key, id, cover] of [[hqA.key, hqA.id, hqA.cover], [`${DONO}/${HQ_DONO}/comic.pdf`, HQ_DONO, donoCover]]) {
     assert.deepEqual(ok(await B.c.from('comics').select('*').eq('id', id)), []);
     assert.equal((await fn(B.c, 'r2', { action: 'get', keys: [key] })).status, 403);
@@ -135,6 +136,64 @@ test('cliente não vê, baixa, altera nem apaga nada de outro cliente ou do dono
   assert.deepEqual(ok(await B.c.from('comics').select('id')), []);
   for (const t of ['uploads', 'accounts']) assert.ok(ok(await B.c.from(t).select('user_id')).every((r) => r.user_id === B.id));
   assert.ok((await r2Keys()).includes(hqA.key));
+  ok(await admin.from('comics').update({ in_catalog: true }).eq('id', HQ_DONO));
+});
+
+test('catálogo: todas as contas leem, só administrador altera', async () => {
+  const key = `${DONO}/${HQ_DONO}/comic.pdf`;
+  const dono = client();
+  ok(await dono.auth.signInWithPassword({ email: 'dono@teste.local', password: 'senha-de-teste-1' }));
+  ok(await dono.storage.from('comics').upload(`${DONO}/${HQ_DONO}/cover.jpg`, jpg, { contentType: 'image/jpeg', upsert: true }));
+  ok(await dono.from('comic_bubbles').upsert({ comic_id: HQ_DONO, page: 0, boxes: [{ x: 1 }], edited: true }));
+  // lê tudo
+  assert.deepEqual(ok(await B.c.from('comics').select('id')).map((r) => r.id), [HQ_DONO]);
+  assert.equal(ok(await B.c.from('comic_bubbles').select('page').eq('comic_id', HQ_DONO)).length, 1);
+  assert.equal(await (await fetch((await fn(B.c, 'r2', { action: 'get', keys: [key] })).urls[0])).text(), 'arquivo do dono');
+  ok(await B.c.storage.from('comics').createSignedUrl(`${DONO}/${HQ_DONO}/cover.jpg`, 60));
+  ok(await B.c.from('comic_progress').upsert({ comic_id: HQ_DONO, current_page: 2 }, { onConflict: 'user_id,comic_id' }));
+  // não muda nada
+  assert.equal(ok(await B.c.rpc('is_admin')), false);
+  assert.equal((await fn(B.c, 'r2', { action: 'delete', keys: [key] })).status, 403);
+  assert.deepEqual(ok(await B.c.from('comics').update({ title: 'x' }).eq('id', HQ_DONO).select()), []);
+  assert.deepEqual(ok(await B.c.from('comics').delete().eq('id', HQ_DONO).select()), []);
+  assert.ok((await B.c.from('comic_bubbles').insert({ comic_id: HQ_DONO, page: 9, boxes: [] })).error);
+  assert.deepEqual(ok(await B.c.from('comic_bubbles').delete().eq('comic_id', HQ_DONO).select()), []);
+  ok(await B.c.storage.from('comics').remove([`${DONO}/${HQ_DONO}/cover.jpg`]));
+  ok(await B.c.storage.from('comics').createSignedUrl(`${DONO}/${HQ_DONO}/cover.jpg`, 60));
+  // nem publica as próprias HQs ou se promove
+  for (const p of [{ in_catalog: true }, { license: 'propria' }, { license_note: 'x' }]) assert.ok((await A.c.from('comics').update(p).eq('id', hqA.id)).error, JSON.stringify(p));
+  assert.ok((await A.c.from('admins').insert({ user_id: A.id })).error);
+  assert.ok((await A.c.rpc('catalog_unlicensed')).error);
+  assert.deepEqual(ok(await client().from('comics').select('id')), []);
+  // outro administrador edita e apaga HQ do catálogo que não enviou
+  const nova = await upload(A, 30);
+  ok(await admin.from('comics').update({ in_catalog: true, license: 'propria' }).eq('id', nova.id));
+  assert.equal((await fn(A.c, 'r2', { action: 'delete', keys: [nova.key] })).status, 403); // foi para o catálogo: quem enviou não apaga
+  assert.deepEqual(ok(await A.c.from('comics').delete().eq('id', nova.id).select()), []);
+  assert.equal((await fn(A.c, 'conta', { action: 'delete' })).code, 'conta_do_catalogo');
+  assert.equal(ok(await dono.from('comics').update({ title: 'Novo' }).eq('id', nova.id).select()).length, 1);
+  assert.deepEqual(ok(await dono.from('comics').update({ title: 'x' }).eq('id', hqA.id).select()), []); // estante de cliente, não
+  assert.equal((await fn(dono, 'r2', { action: 'get', keys: [hqA.key] })).status, 403);
+  assert.equal((await fn(dono, 'r2', { action: 'delete', keys: [hqA.key] })).status, 403);
+  assert.equal((await fn(dono, 'r2', { action: 'delete', keys: [nova.key] })).status, 200);
+  assert.ok(!(await r2Keys()).includes(nova.key));
+});
+
+test('convidado cria conta com o cadastro fechado e lê o catálogo, mesmo com HQ sem licença', async () => {
+  ok(await admin.from('app_config').update({ signup_open: false }).eq('id', true));
+  ok(await admin.from('comics').update({ license: 'sem_licenca' }).eq('id', HQ_DONO));
+  assert.ok(ok(await admin.rpc('catalog_unlicensed')) >= 1);
+  assert.ok((await client().auth.signUp({ email: mailOf('naoconvidado'), password: PW })).error);
+  // conta de teste pronta para usar, sem depender de e-mail
+  const email = mailOf('convidado2');
+  ok(await admin.from('signup_allowlist').insert({ email }));
+  ok(await admin.auth.admin.createUser({ email, password: PW, email_confirm: true }));
+  const c = client();
+  ok(await c.auth.signInWithPassword({ email, password: PW }));
+  assert.deepEqual(ok(await c.from('comics').select('id')).map((r) => r.id), [HQ_DONO]);
+  const { urls } = await fn(c, 'r2', { action: 'get', keys: [`${DONO}/${HQ_DONO}/comic.pdf`] });
+  assert.equal(await (await fetch(urls[0])).text(), 'arquivo do dono');
+  ok(await admin.from('app_config').update({ signup_open: true }).eq('id', true));
 });
 
 test('sem login, nada é visível', async () => {
@@ -284,11 +343,11 @@ test('se a assinatura não puder ser cancelada, a conta fica como estava', async
   await upload(u, 10); // continua podendo enviar
 });
 
-test('estante compartilhada não é apagada por engano; conta em exclusão não envia', async () => {
+test('conta do catálogo não é apagada por engano; conta em exclusão não envia', async () => {
   const c = client();
   ok(await c.auth.signInWithPassword({ email: 'dono@teste.local', password: 'senha-de-teste-1' }));
   assert.equal(ok(await c.rpc('account_usage')).quota, null);
-  assert.equal((await fn(c, 'conta', { action: 'delete' })).code, 'estante_compartilhada');
+  assert.equal((await fn(c, 'conta', { action: 'delete' })).code, 'conta_do_catalogo');
   assert.equal(ok(await c.from('comics').select('id')).length, 1);
   ok(await admin.from('accounts').update({ deleting_at: new Date().toISOString() }).eq('user_id', B.id));
   assert.equal((await fn(B.c, 'r2', { action: 'put', comicId: crypto.randomUUID(), ext: 'pdf', size: 5 })).code, 'conta_encerrada');

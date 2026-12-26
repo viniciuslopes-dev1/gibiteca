@@ -34,7 +34,22 @@ export async function myUserId() {
   const { data } = await sb().auth.getSession();
   return data.session?.user?.id || null;
 }
-export const isOwner = (comic, uid) => !comic.user_id || comic.user_id === uid;
+// Quem pode mudar uma HQ: no catálogo, só administradores; na própria estante, o dono.
+// É só para a tela: quem garante são as políticas do banco e a função r2.
+let adminCheck = null; // { uid, value }
+export async function isAdmin() {
+  const uid = await myUserId();
+  if (!uid) return false;
+  if (adminCheck?.uid !== uid) {
+    const { data, error } = await sb().rpc('is_admin');
+    if (error) return false;
+    adminCheck = { uid, value: data === true };
+  }
+  return adminCheck.value;
+}
+export async function canEdit(comic) {
+  return comic.in_catalog ? isAdmin() : comic.user_id === (await myUserId());
+}
 
 function merge(comic, prog) {
   const base = { ...comic, current_page: 0, finished: false, favorite: false, last_read_at: null };

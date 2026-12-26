@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { updateComic, deleteComic, downloadComic, myUserId, isOwner } from '../lib/library.js';
+import { updateComic, deleteComic, downloadComic, canEdit } from '../lib/library.js';
 import { removeCachedFile, getCachedFile } from '../lib/cache.js';
 import { saveFile } from '../lib/saveFile.js';
 import { formatBytes } from '../lib/meta.js';
@@ -11,9 +11,9 @@ export default function ComicSheet({ comic, cover, offline, onClose, onChanged, 
   const [form, setForm] = useState({ title: comic.title, series: comic.series || '', issue: comic.issue || '', year: comic.year || '', collection: comic.collection || '', arc: comic.arc || '', reading_order: comic.reading_order ?? '' });
   const [busy, setBusy] = useState(null);
   const [err, setErr] = useState(null);
-  const [owner, setOwner] = useState(true);
+  const [owner, setOwner] = useState(false);
   const [original, setOriginal] = useState(null); // baixa num toque e salva em outro: o iPhone exige um toque recente
-  useEffect(() => { myUserId().then((uid) => setOwner(isOwner(comic, uid))); }, [comic]);
+  useEffect(() => { canEdit(comic).then(setOwner); }, [comic]);
 
   const run = async (label, fn) => {
     setBusy(label); setErr(null);

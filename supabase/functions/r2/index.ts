@@ -29,14 +29,31 @@ function comicId(v: unknown) {
   return v;
 }
 
-// Chaves pedidas pelo app, conferidas uma a uma contra as pastas permitidas
-function keysOf(v: unknown, owners: string[]) {
+const denied = () => new Refused('Acesso negado', 403, 'acesso_negado');
+
+// Chaves pedidas pelo app: cada uma tem de ser de quem pediu, de uma estante liberada para
+// quem pediu ou, se "catalog" permitir, de uma HQ do catálogo
+async function keysOf(c: Caller, v: unknown, owners: string[], catalog: boolean) {
   if (!Array.isArray(v) || !v.length || v.length > 50) throw new Refused('Chaves inválidas');
-  for (const k of v) {
+  const others = v.filter((k) => {
     const m = typeof k === 'string' ? k.match(KEY) : null;
-    if (!m || !owners.includes(m[1])) throw new Refused('Acesso negado', 403, 'acesso_negado');
+    if (!m) throw denied();
+    return !owners.includes(m[1]);
+  });
+  if (others.length) {
+    if (!catalog) throw denied();
+    const { data, error } = await c.sb.from('comics').select('file_path').eq('in_catalog', true).in('file_path', others);
+    if (error) throw error;
+    const found = new Set(data.map((r) => r.file_path));
+    if (others.some((k) => !found.has(k))) throw denied();
   }
-  return v as string[];
+  return [...new Set(v as string[])];
+}
+
+async function isAdmin(c: Caller) {
+  const { data, error } = await c.sb.from('admins').select('user_id').eq('user_id', c.id).maybeSingle();
+  if (error) throw error;
+  return !!data;
 }
 
 async function put(c: Caller, body: Record<string, unknown>) {
@@ -84,7 +101,7 @@ async function get(c: Caller, body: Record<string, unknown>) {
     const { data } = await c.sb.from('library_members').select('owner_id').ilike('member_email', c.email.replace(/[\\%_]/g, '\\$&'));
     owners.push(...(data || []).map((m) => m.owner_id));
   }
-  const keys = keysOf(body.keys, owners);
+  const keys = await keysOf(c, body.keys, owners, true); // o catálogo, todas as contas leem
   // só arquivo conferido: um envio não confirmado não serve de depósito
   const { data, error } = await c.sb.from('uploads').select('object_key').eq('status', 'stored').in('object_key', keys);
   if (error) throw error;
@@ -96,16 +113,24 @@ async function get(c: Caller, body: Record<string, unknown>) {
 // Tira a HQ da estante e apaga o arquivo e a capa. A linha em uploads fica como "released" até
 // a faxina: se algo falhar no meio, ou um envio antigo chegar depois, ela apaga de novo.
 async function del(c: Caller, body: Record<string, unknown>) {
-  for (const key of keysOf(body.keys, [c.id])) {
-    const row = await c.sb.from('comics').delete().match({ user_id: c.id, file_path: key });
+  const adm = await isAdmin(c);
+  const keys = await keysOf(c, body.keys, [c.id], adm);
+  if (!adm) {
+    const { count, error } = await c.sb.from('comics').select('id', { count: 'exact', head: true }).eq('in_catalog', true).in('file_path', keys);
+    if (error) throw error;
+    if (count) throw denied();
+  }
+  for (const key of keys) {
+    const row = await c.sb.from('comics').delete().eq('file_path', key);
     if (row.error) throw row.error;
     await release(c, key);
   }
   return { ok: true };
 }
 
+// a chave já foi conferida por quem chama
 async function release(c: Caller, key: string) {
-  const { error } = await c.sb.from('uploads').update({ status: 'released' }).match({ user_id: c.id, object_key: key });
+  const { error } = await c.sb.from('uploads').update({ status: 'released' }).eq('object_key', key);
   if (error) throw error;
   await r2.remove(key);
   const cover = await c.sb.storage.from('comics').remove([key.replace(/[^/]+$/, 'cover.jpg')]);
