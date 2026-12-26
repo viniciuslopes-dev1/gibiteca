@@ -1,9 +1,13 @@
 // Aceite dos termos, registro de acesso e pedidos sobre dados (supabase/migrations/20261226180000_lgpd.sql).
 import { sb } from './supabase.js';
+import { IS_COPY } from './appId.js';
 import { EM_VIGOR, VERSAO } from '../legal/empresa.js';
 
+// os termos são do app à venda; a cópia pessoal nunca pede aceite
+export const PEDE_ACEITE = EM_VIGOR && !IS_COPY;
+
 // enquanto o texto é rascunho nada é gravado: quem se cadastrar aceita quando ele entrar em vigor
-export const dadosDoAceite = () => (EM_VIGOR ? { versao: VERSAO, maior_de_18: true } : null);
+export const dadosDoAceite = () => (PEDE_ACEITE ? { versao: VERSAO, maior_de_18: true } : null);
 
 const MARCA = 'hqverso.aceite';
 const marcar = (userId) => localStorage.setItem(MARCA, `${userId}:${VERSAO}`);

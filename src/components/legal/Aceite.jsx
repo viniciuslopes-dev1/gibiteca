@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { signOut } from '../../lib/account.js';
-import { EM_VIGOR } from '../../legal/empresa.js';
-import { aceitarTermos, situacaoDoAceite } from '../../lib/legal.js';
+import { PEDE_ACEITE, aceitarTermos, situacaoDoAceite } from '../../lib/legal.js';
 import './legal.css';
 
 const Link = ({ to, children }) => <a href={`#${to}`} target="_blank" rel="noopener">{children}</a>;
@@ -19,12 +18,12 @@ export function AceiteCadastro() {
 // Segura o app até a pessoa aceitar a versão em vigor (conta antiga ou texto novo).
 // Sem internet não bloqueia. Quem já aceitou uma versão anterior pode adiar: não perde o acesso aos arquivos.
 export function PortaoDoAceite({ userId, children }) {
-  const [ok, setOk] = useState(EM_VIGOR ? undefined : true);
+  const [ok, setOk] = useState(PEDE_ACEITE ? undefined : true);
   const [antiga, setAntiga] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   useEffect(() => {
-    if (!EM_VIGOR) return;
+    if (!PEDE_ACEITE) return;
     let live = true;
     situacaoDoAceite(userId).catch(() => null).then((r) => {
       if (!live) return;

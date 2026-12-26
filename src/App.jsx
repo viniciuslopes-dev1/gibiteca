@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { sb, getConfig, storedSession } from './lib/supabase.js';
-import { claimDevice } from './lib/account.js';
+import { claimDevice, wrongApp } from './lib/account.js';
 import Auth from './components/Auth.jsx';
 import NewPassword from './components/NewPassword.jsx';
 import AccountPage from './components/AccountPage.jsx';
+import WrongApp from './components/WrongApp.jsx';
 import SetupPage from './components/SetupPage.jsx';
 import Library from './components/Library.jsx';
 import Reader from './components/Reader.jsx';
@@ -11,6 +12,7 @@ import SettingsPage from './components/SettingsPage.jsx';
 import LegalPage, { isLegalRoute } from './components/legal/LegalPage.jsx';
 import SeusDados from './components/legal/SeusDados.jsx';
 import { PortaoDoAceite } from './components/legal/Aceite.jsx';
+import { IS_COPY } from './lib/appId.js';
 import { registrarAcesso } from './lib/legal.js';
 
 function useHashRoute() {
@@ -32,6 +34,9 @@ export default function App() {
   const [configured, setConfigured] = useState(!!getConfig());
   const [session, setSession] = useState(undefined);
   const [recovering, setRecovering] = useState(false);
+  const [refused, setRefused] = useState(null); // id da conta que é do outro app
+  const uid = session?.user.id;
+  useEffect(() => { if (uid) wrongApp(uid).then((no) => setRefused(no ? uid : null)).catch(() => {}); }, [uid]);
 
   useEffect(() => {
     if (!configured) return;
@@ -46,25 +51,25 @@ export default function App() {
     return () => data.subscription.unsubscribe();
   }, [configured]);
 
-  const userId = session?.user.id;
   useEffect(() => {
-    if (!userId) return;
+    if (!uid || IS_COPY) return;
     // o app instalado fica dias aberto em segundo plano: registra também ao voltar e ao reconectar
     const on = () => { if (document.visibilityState === 'visible') registrarAcesso(); };
     on();
     document.addEventListener('visibilitychange', on);
     addEventListener('online', on);
     return () => { document.removeEventListener('visibilitychange', on); removeEventListener('online', on); };
-  }, [userId]);
+  }, [uid]);
 
-  // textos legais abrem com ou sem conta
-  if (isLegalRoute(route)) return <LegalPage route={route} />;
+  // textos legais abrem com ou sem conta; a cópia pessoal não tem
+  if (!IS_COPY && isLegalRoute(route)) return <LegalPage route={route} />;
   if (!configured) return <SetupPage onDone={() => setConfigured(true)} />;
   if (session === undefined) return <div className="splash"><div className="spinner" /></div>;
-  if (route === '/seus-dados') return <SeusDados key={userId ?? 'visitante'} session={session} />;
+  if (!IS_COPY && route === '/seus-dados') return <SeusDados key={uid ?? 'visitante'} session={session} />;
   if (!session) return <Auth notice={linkError} />;
   if (recovering) return <NewPassword email={session.user.email} onDone={() => setRecovering(false)} />;
-  return <PortaoDoAceite key={userId} userId={userId}><Telas session={session} route={route} /></PortaoDoAceite>;
+  if (refused === uid) return <WrongApp email={session.user.email} />;
+  return <PortaoDoAceite key={uid} userId={uid}><Telas session={session} route={route} /></PortaoDoAceite>;
 }
 
 function Telas({ session, route }) {

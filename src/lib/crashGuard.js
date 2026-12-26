@@ -1,7 +1,9 @@
 // Percebe quando o iPhone derruba o leitor por falta de memória: enquanto a IA dos
 // balões está em uso na tela, fica uma marca salva. Fechar, trocar de app ou sair
 // do leitor apaga a marca; se ela ainda está lá ao abrir, a página caiu.
-const KEY = 'gibiteca.ia-em-uso';
+import { NS } from './appId.js';
+
+const KEY = NS + '.ia-em-uso';
 
 export function crashedLastTime(store = globalThis.localStorage) {
   const yes = !!store?.getItem(KEY);

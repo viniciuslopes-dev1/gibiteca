@@ -1,9 +1,10 @@
 // Conta do cliente: cadastro, senha, e-mail, espaço, cópia dos dados e exclusão
 import { sb } from './supabase.js';
-import { callFunction, clearLocalData } from './library.js';
+import { APP, NS } from './appId.js';
+import { callFunction, clearLocalData, isAdmin } from './library.js';
 
 export const MIN_PASSWORD = 10;
-const UID_KEY = 'gibiteca.uid';
+const UID_KEY = NS + '.uid';
 const appUrl = () => location.origin + location.pathname;
 const check = ({ data, error }) => { if (error) throw error; return data; };
 
@@ -72,6 +73,13 @@ export async function claimDevice(uid) {
   localStorage.setItem(UID_KEY, uid);
 }
 
+// ---------- app à venda ou cópia pessoal ----------
+// Só para mostrar a tela certa: quem separa os dados é o servidor. Sem resposta, deixa entrar.
+export async function wrongApp(uid) {
+  const { data } = await sb().from('accounts').select('app').eq('user_id', uid).maybeSingle();
+  return !!data && data.app !== APP && !(await isAdmin());
+}
+
 // ---------- espaço ----------
 export async function usage() {
   return check(await sb().rpc('account_usage'));
@@ -117,7 +125,7 @@ export async function deleteAccount(email, password) {
   await signIn(email, password); // o servidor exige senha digitada há pouco
   await callFunction('conta', { action: 'delete' });
   await sb().auth.signOut({ scope: 'local' }).catch(() => {});
-  localStorage.removeItem('gibiteca.auth');
+  localStorage.removeItem(NS + '.auth');
   await clearLocalData();
   localStorage.removeItem(UID_KEY);
 }

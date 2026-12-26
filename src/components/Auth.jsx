@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { authMessage, confirmRecovery, confirmSignup, requestRecovery, resendSignup, signIn, signUp, signupOpen, MIN_PASSWORD } from '../lib/account.js';
 import CodeField from './CodeField.jsx';
-import { dadosDoAceite } from '../lib/legal.js';
-import { EM_VIGOR } from '../legal/empresa.js';
+import { dadosDoAceite, PEDE_ACEITE } from '../lib/legal.js';
 import { AceiteCadastro } from './legal/Aceite.jsx';
 import { RodapeLegal } from './legal/SecaoLegal.jsx';
 
@@ -74,7 +73,7 @@ export default function Auth({ notice }) {
             {!codeStep && <input className="field" type="email" autoComplete="email" aria-label="E-mail" placeholder="E-mail" value={email} onChange={(e) => setEmail(e.target.value)} required />}
             {mode === 'login' && <input className="field" type="password" autoComplete="current-password" aria-label="Senha" placeholder="Senha" value={password} onChange={(e) => setPassword(e.target.value)} required />}
             {mode === 'signup' && <input className="field" type="password" autoComplete="new-password" aria-label="Senha" placeholder={`Senha (mínimo de ${MIN_PASSWORD} caracteres)`} minLength={MIN_PASSWORD} value={password} onChange={(e) => setPassword(e.target.value)} required />}
-            {mode === 'signup' && EM_VIGOR && <AceiteCadastro />}
+            {mode === 'signup' && PEDE_ACEITE && <AceiteCadastro />}
             {codeStep && <CodeField value={code} onChange={setCode} />}
             <button className="btn primary block" disabled={busy}>
               {busy ? 'Aguarde…' : { login: 'Entrar', signup: 'Criar conta', confirm: 'Confirmar', forgot: 'Enviar código', recover: 'Continuar' }[mode]}
