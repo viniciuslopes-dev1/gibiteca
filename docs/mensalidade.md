@@ -10,7 +10,7 @@ A cobrança passa pelo Asaas (cartão e Pix, com Pix Automático quando a conta 
 | Avisos do Asaas | Edge Function `asaas-webhook` (publicar com `verify_jwt = false`) |
 | Tela | `src/components/SubscriptionSection.jsx` |
 
-O bloqueio de envio depende da função `r2`/`reserve_upload`, que chama `has_active_subscription(uid)`. Sem essa chamada, `mode = 'on'` cobra mas não bloqueia.
+O bloqueio de envio está em `reserve_upload` (contas de clientes), que chama `has_active_subscription(uid)`.
 
 ## Ligar o modo de teste
 
@@ -26,6 +26,11 @@ O bloqueio de envio depende da função `r2`/`reserve_upload`, que chama `has_ac
 - Pagar com outro cartão uma cobrança vencida troca o cartão das próximas.
 - O primeiro QR Code oferece o Pix Automático, e cancelar no app encerra a autorização.
 - Reembolso de Pix e de cartão.
+
+## Antes de `mode = 'on'`
+
+- A função `assinatura` precisa estar publicada: sem ela, apagar a conta não cancela a cobrança.
+- As contas que usam a estante pessoal precisam estar em `billing_exempt`, senão perdem o envio de HQs.
 
 ## Ajustes
 

@@ -5,7 +5,6 @@ import { useReaderSettings } from '../lib/settings.js';
 import { formatBytes } from '../lib/meta.js';
 import { go } from '../App.jsx';
 import { ReaderSettingsBody } from './ReaderSettings.jsx';
-import SubscriptionSection from './SubscriptionSection.jsx';
 import { IconBack } from './icons.jsx';
 
 export default function SettingsPage({ session }) {
@@ -29,7 +28,6 @@ export default function SettingsPage({ session }) {
             <p className="muted">No Safari, toque em <b>Compartilhar</b> (o quadrado com a seta) e depois em <b>Adicionar à Tela de Início</b>. O HQverso abre em tela cheia, como um app.</p>
           </section>
         )}
-        <SubscriptionSection />
         <section className="card-box">
           <h3>Leitura (padrão)</h3>
           <ReaderSettingsBody settings={settings} set={set} direction={settings.direction} />
