@@ -3,7 +3,8 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // base relativo: funciona na raiz (Vercel/Netlify) e em subpasta (GitHub Pages)
-const name = process.env.VITE_APP === 'copia' ? 'HQverso Cópia' : 'HQverso';
+const copy = process.env.VITE_APP === 'copia';
+const name = copy ? 'HQverso Cópia' : 'HQverso';
 
 export default defineConfig({
   base: './',
@@ -41,6 +42,13 @@ export default defineConfig({
             urlPattern: ({ url }) => /\/assets\/(ort-wasm[^/]*\.wasm|text-det[^/]*\.onnx|balloon-sharp[^/]*\.bin)$/.test(url.pathname),
             handler: 'CacheFirst',
             options: { cacheName: 'baloes-ia', expiration: { maxEntries: 8 } },
+          },
+          {
+            // capas da estante: o link assinado muda toda semana, a imagem não.
+            // Mesmo nome de src/lib/cache.js, que apaga tudo ao sair da conta
+            urlPattern: ({ url }) => /\/storage\/v1\/object\/sign\/comics\/.*\/cover\.jpg$/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: { cacheName: (copy ? 'hqcopia' : 'gibiteca') + '-capas', matchOptions: { ignoreSearch: true }, cacheableResponse: { statuses: [200] } },
           },
         ],
       },

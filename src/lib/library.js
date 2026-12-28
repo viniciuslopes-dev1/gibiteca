@@ -1,9 +1,11 @@
 // Acesso às HQs: registros no Supabase, arquivos no Cloudflare R2, capas no bucket comics
 import { APP, IS_COPY, NS } from './appId.js';
-import { sb, BUCKET } from './supabase.js';
+import { sb, storedSession, BUCKET } from './supabase.js';
 import { openBook, makeCover, sniffFormat } from './formats.js';
 import { parseFileName } from './meta.js';
-import { setCachedFile, removeCachedFile, clearAllCaches } from './cache.js';
+import { getMisc, setMisc, removeMisc, setCachedFile, removeCachedFile, keepCover, onClear, clearAllCaches } from './cache.js';
+import { PROGRESS, createProgressLog } from './progressLog.js';
+import { isOnline, offlineError, withTimeout } from './online.js';
 
 // ---------- Cloudflare R2, via Edge Function "r2" ----------
 // Chama uma Edge Function e troca o erro genérico pela mensagem que o servidor escreveu
@@ -30,8 +32,11 @@ function putWithProgress(url, blob, contentType, onProgress) {
 }
 
 // Progresso é por usuário (tabela comic_progress); a estante pode ser compartilhada.
-const PROGRESS = ['current_page', 'finished', 'favorite', 'last_read_at'];
+// A sessão guardada responde na hora; com o acesso vencido e sem internet, o Supabase leva
+// meio minuto tentando renovar antes de responder.
 export async function myUserId() {
+  const saved = storedSession();
+  if (saved) return saved.user.id;
   const { data } = await sb().auth.getSession();
   return data.session?.user?.id || null;
 }
@@ -42,6 +47,7 @@ export async function isAdmin() {
   const uid = await myUserId();
   if (!uid) return false;
   if (adminCheck?.uid !== uid) {
+    if (!isOnline()) return false;
     const { data, error } = await sb().rpc('is_admin');
     if (error) return false;
     adminCheck = { uid, value: data === true };
@@ -69,54 +75,100 @@ async function fetchAll(query) {
   }
 }
 
+// ---------- progresso: anotado no aparelho e enviado quando há internet ----------
+const refusedCode = (e) => /^(22|23|42)/.test(e?.code || ''); // o banco recusou: repetir não adianta
+const checked = ({ data, error }) => { if (error) throw Object.assign(new Error(error.message), { refused: refusedCode(error) }); return data; };
+const log = createProgressLog({
+  load: () => getMisc('progresso'),
+  save: (entries) => setMisc('progresso', entries),
+  async fetchLastRead(id) {
+    const row = checked(await withTimeout(sb().from('comic_progress').select('last_read_at').eq('user_id', await myUserId()).eq('comic_id', id).maybeSingle(), 20_000));
+    return row?.last_read_at || null;
+  },
+  async send(id, patch) {
+    checked(await withTimeout(sb().from('comic_progress').upsert({ comic_id: id, user_id: await myUserId(), ...patch }, { onConflict: 'user_id,comic_id' }), 20_000));
+  },
+});
+onClear(() => log.reset());
+export const flushProgress = async () => (isOnline() ? log.flush() : false);
+
+// ---------- estante ----------
+// A última estante recebida fica no aparelho: é ela que abre na hora e sem internet
+export async function localComics() {
+  const saved = await getMisc('estante').catch(() => null);
+  return saved && log.overlay(saved);
+}
+export async function localComic(id) {
+  const row = (await getMisc('estante').catch(() => null))?.find((c) => c.id === id) || (await getMisc('comic:' + id).catch(() => null));
+  return row ? (await log.overlay([row]))[0] : null;
+}
+
 export async function listComics() {
+  if (!isOnline()) throw offlineError();
   const uid = await myUserId();
-  const [comics, progress] = await Promise.all([
-    fetchAll(() => sb().from('comics').select('*').eq('app', APP).order('created_at', { ascending: false })),
-    fetchAll(() => sb().from('comic_progress').select('*').eq('user_id', uid)).catch(() => []),
-  ]);
+  const sent = await log.sentIds();
+  const [comics, progress] = await withTimeout(Promise.all([
+    fetchAll(() => sb().from('comics').select('*').eq('app', APP).order('created_at', { ascending: false }).order('id')),
+    fetchAll(() => sb().from('comic_progress').select('*').eq('user_id', uid).order('comic_id')),
+  ]), 25_000);
   const byId = new Map(progress.map((p) => [p.comic_id, p]));
-  return comics.map((c) => merge(c, byId.get(c.id)));
+  const rows = comics.map((c) => merge(c, byId.get(c.id)));
+  if (uid !== (await myUserId())) throw new Error('A conta mudou.'); // não guarda a estante de quem saiu
+  await setMisc('estante', rows);
+  await log.settle(sent);
+  return log.overlay(rows);
 }
 
-export async function getComic(id) {
-  if (!navigator.onLine) throw new Error('Sem internet');
-  const uid = await myUserId();
-  const signal = AbortSignal.timeout(8000);
-  const [{ data, error }, prog] = await Promise.all([
-    sb().from('comics').select('*').eq('id', id).abortSignal(signal).single(),
-    sb().from('comic_progress').select('*').eq('user_id', uid).eq('comic_id', id).abortSignal(signal).maybeSingle(),
-  ]);
-  if (error) throw error;
-  return merge(data, prog.data);
+// "saved": o arquivo já está no aparelho, então a rede tem pouco tempo para responder
+export async function getComic(id, { saved = false } = {}) {
+  try {
+    if (!isOnline()) throw offlineError();
+    const uid = await myUserId();
+    const [data, prog] = await withTimeout(Promise.all([
+      sb().from('comics').select('*').eq('id', id).single().then(checked),
+      sb().from('comic_progress').select('*').eq('user_id', uid).eq('comic_id', id).maybeSingle().then(checked),
+    ]), saved ? 3000 : 12_000);
+    const row = merge(data, prog);
+    await setMisc('comic:' + id, row);
+    return (await log.overlay([row]))[0];
+  } catch (e) {
+    const row = await localComic(id);
+    if (!row) throw e;
+    return row;
+  }
 }
 
-// Atualiza a HQ: campos de progresso vão para comic_progress (do usuário atual),
-// o resto (título, série, etc.) para comics (só o dono consegue).
+// Atualiza a HQ: o progresso (do usuário atual) é anotado no aparelho e enviado em segundo plano;
+// o resto (título, série, etc.) vai direto para comics, só com internet (só o dono consegue).
 export async function updateComic(id, patch, current) {
   const prog = {}, meta = {};
   for (const [k, v] of Object.entries(patch)) (PROGRESS.includes(k) ? prog : meta)[k] = v;
   let row = current || null;
   if (Object.keys(meta).length) {
+    if (!isOnline()) throw offlineError();
     const { data, error } = await sb().from('comics').update(meta).eq('id', id).select().single();
     if (error) throw error;
-    row = { ...(row || {}), ...data };
+    row = { ...(row || {}), ...data, ...(row && Object.fromEntries(PROGRESS.map((k) => [k, row[k]]))) };
   }
-  let p = null;
   if (Object.keys(prog).length) {
-    const { data, error } = await sb().from('comic_progress')
-      .upsert({ comic_id: id, user_id: await myUserId(), ...prog }, { onConflict: 'user_id,comic_id' })
-      .select().single();
-    if (error) throw error;
-    p = data;
+    await log.record(id, prog);
+    flushProgress().catch(() => {});
   }
-  if (!row) row = await getComic(id);
-  return p ? { ...row, ...Object.fromEntries(PROGRESS.map((k) => [k, p[k]])) } : row;
+  return { ...(row || (await getComic(id))), ...prog };
 }
 
 export async function deleteComic(comic) {
   await r2('delete', { keys: [comic.file_path] }); // o servidor apaga a linha, o arquivo e a capa
-  await removeCachedFile(comic.id);
+  await removeDownload(comic.id);
+  await log.forget(comic.id);
+}
+
+// Tira do aparelho o arquivo e os balões guardados com ele. A capa fica para a estante offline.
+export async function removeDownload(id) {
+  await removeCachedFile(id);
+  const mine = Object.entries((await getMisc('baloes:' + id).catch(() => null)) || {}).filter(([, r]) => r.pending);
+  if (mine.length) await setMisc('baloes:' + id, Object.fromEntries(mine)); // correção que ainda não foi enviada
+  else await removeMisc('baloes:' + id);
 }
 
 // ---------- capas: URLs assinadas guardadas por alguns dias ----------
@@ -124,9 +176,11 @@ const COVER_KEY = NS + '.covers';
 let coverCache = (() => { try { return JSON.parse(localStorage.getItem(COVER_KEY) || '{}'); } catch { return {}; } })();
 const COVER_TTL = 60 * 60 * 24 * 7; // 7 dias
 
-export async function coverUrls(comics) {
+// "local": só os links já conhecidos, sem rede. Um link vencido ainda serve para achar a capa
+// guardada no aparelho.
+export async function coverUrls(comics, { local = false } = {}) {
   const now = Date.now();
-  const missing = comics.filter((c) => c.cover_path && !(coverCache[c.cover_path]?.exp > now + 3600e3)).map((c) => c.cover_path);
+  const missing = local || !isOnline() ? [] : comics.filter((c) => c.cover_path && !(coverCache[c.cover_path]?.exp > now + 3600e3)).map((c) => c.cover_path);
   if (missing.length) {
     for (let i = 0; i < missing.length; i += 100) {
       const { data } = await sb().storage.from(BUCKET).createSignedUrls(missing.slice(i, i + 100), COVER_TTL);
@@ -148,24 +202,45 @@ export async function clearLocalData() {
 }
 
 // ---------- download com progresso ----------
-export async function downloadComic(comic, onProgress) {
+// O arquivo fica guardado no aparelho junto com os dados, a capa e os balões da HQ.
+// "mustSave": sem espaço para guardar é erro; ao abrir para ler, a leitura segue mesmo assim.
+export async function downloadComic(comic, onProgress, { signal, mustSave = false } = {}) {
+  if (!isOnline()) throw offlineError('Esta HQ ainda não foi baixada neste aparelho. Conecte-se à internet para abrir.');
   const { urls: [url] } = await r2('get', { keys: [comic.file_path] });
-  const res = await fetch(url);
+  signal?.throwIfAborted();
+  const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`Falha ao baixar (${res.status})`);
   const total = comic.file_size || 0;
   const chunks = [];
   let got = 0;
   const reader = res.body.getReader();
   for (;;) {
-    const { done, value } = await reader.read();
+    // conexão que caiu sem avisar: um minuto sem receber nada conta como queda
+    const { done, value } = await withTimeout(reader.read(), 60_000).catch((e) => { reader.cancel().catch(() => {}); throw e; });
     if (done) break;
     chunks.push(value);
     got += value.length;
     if (total) onProgress?.(Math.min(1, got / total));
   }
+  signal?.throwIfAborted();
   const blob = new Blob(chunks);
-  await setCachedFile(comic.id, blob);
+  const extras = keepExtras(comic);
+  if (mustSave) await extras; // antes do arquivo: "baixada" quer dizer completa
+  try { await setCachedFile(comic.id, blob); } catch (e) { if (mustSave) throw e; }
   return blob;
+}
+
+// O que mais a HQ usa offline. Nada aqui impede a leitura, então falha não derruba o download.
+async function keepExtras(comic) {
+  const cover = async () => keepCover((await coverUrls([comic]))[comic.id]);
+  const bubbles = async () => {
+    const rows = checked(await sb().from('comic_bubbles').select('page, boxes, edited').eq('comic_id', comic.id));
+    const mine = (await getMisc('baloes:' + comic.id)) || {};
+    const pages = Object.fromEntries(rows.map((r) => [r.page, { boxes: r.boxes, edited: r.edited }]));
+    for (const [p, r] of Object.entries(mine)) if (r.pending) pages[p] = r;
+    await setMisc('baloes:' + comic.id, pages);
+  };
+  await withTimeout(Promise.allSettled([cover(), bubbles()]), 15_000).catch(() => {});
 }
 
 // ---------- upload ----------
@@ -201,7 +276,7 @@ export async function uploadComic(file, onStep, extra = {}) {
       format, storage: 'r2', file_path: filePath, cover_path: coverPath, file_size: file.size, page_count: pageCount, ...extra,
     }).select().single();
     if (error) throw error;
-    await setCachedFile(id, file);
+    await setCachedFile(id, file).catch(() => {}); // já está na nuvem; aqui é só para abrir rápido
     onStep?.({ step: 'Pronto', progress: 1 });
     return data;
   } catch (e) {

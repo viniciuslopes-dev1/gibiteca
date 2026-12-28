@@ -15,7 +15,9 @@ Leitor de HQs em PWA para instalar no iPhone, com estante e progresso salvos no 
   - progresso salvo sozinho e tela de fim com "ler a próxima" da série.
 - **Balão a balão:** detecta os balões e recordatórios de cada página e, a cada toque, amplia o próximo na ordem de leitura (quadro a quadro, de cima para baixo, na direção da HQ). Toque na lateral de trás volta. A detecção usa um detector de texto por IA (2,4 MB, roda no próprio aparelho, sem servidor) e acha o balão em volta de cada texto: balões brancos, recordatórios coloridos, balões colados; onomatopeias grandes ficam de fora. Na primeira vez baixa ~6 MB (modelo + WebAssembly) e depois funciona offline; sem ele, usa a heurística antiga. Se a detecção errar, o botão ✎ abre um editor: arraste para marcar um balão, toque para apagar. As correções ficam salvas no Supabase.
 - **Balões mais nítidos:** o balão ampliado abre na hora e ganha uma versão redesenhada por IA (Real-ESRGAN compacto, 1,2 MB), feita na placa de vídeo do aparelho (WebGPU, iOS 26 ou mais novo). Os balões da página e da próxima são preparados antes do toque. Se o leitor cair com ela ligada, ela se desliga sozinha. O botão fica nas configurações do leitor.
-- **Offline:** toda HQ aberta fica guardada no aparelho (IndexedDB) e abre sem internet.
+- **Offline:** o app abre sem internet com a última estante, as capas já vistas e as HQs baixadas. Segure uma capa para baixar a HQ, a fase ou a série inteira; segure uma pasta para baixar tudo dela. Toda HQ aberta também fica guardada (IndexedDB).
+  - Os downloads vão um por vez, esperam a internet voltar e continuam na próxima abertura (`src/lib/downloadQueue.js`). No iPhone, só andam com o app aberto na tela.
+  - Página, lidas, favoritas e balões corrigidos offline são enviados quando a conexão volta; se outro aparelho leu depois, vale a página de lá (`src/lib/progressLog.js`).
 
 ## Como funciona
 

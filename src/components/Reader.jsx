@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { getComic, updateComic, downloadComic, listComics, canEdit } from '../lib/library.js';
-import { getCachedFile, getMisc, setMisc } from '../lib/cache.js';
+import { getComic, updateComic, downloadComic, listComics, localComics, canEdit } from '../lib/library.js';
+import { getCachedFile } from '../lib/cache.js';
 import { openBook } from '../lib/formats.js';
 import { getBubbles } from '../lib/bubbles.js';
 import { bubbleSteps } from '../lib/readingOrder.js';
@@ -51,12 +51,10 @@ export default function Reader({ comicId }) {
     let opened = null;
     (async () => {
       try {
-        let row;
-        try { row = await getComic(comicId); setMisc('comic:' + comicId, row); }
-        catch (e) { row = await getMisc('comic:' + comicId); if (!row) throw e; }
+        let blob = await getCachedFile(comicId).catch(() => null);
+        const row = await getComic(comicId, { saved: !!blob });
         if (!alive) return;
         setComic(row);
-        let blob = await getCachedFile(comicId);
         if (!blob) {
           setLoading({ step: 'Baixando…', progress: 0 });
           blob = await downloadComic(row, (p) => alive && setLoading({ step: 'Baixando…', progress: p }));
@@ -98,7 +96,6 @@ export default function Reader({ comicId }) {
     const t = setTimeout(() => {
       const finished = page >= count - 1 ? true : comic.finished && page !== 0 ? comic.finished : false;
       const patch = { current_page: page, last_read_at: new Date().toISOString(), finished };
-      setMisc('comic:' + comic.id, { ...comic, ...patch });
       updateComic(comic.id, patch, comic).catch(() => {});
     }, 700);
     return () => clearTimeout(t);
@@ -147,7 +144,7 @@ export default function Reader({ comicId }) {
   useEffect(() => {
     if (!comicKey) return;
     let alive = true;
-    listComics().then((all) => { if (alive) setNb(neighbors(all, comic)); }).catch(() => {});
+    localComics().then((l) => l || listComics()).then((all) => { if (alive) setNb(neighbors(all, comic)); }).catch(() => {});
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [comicKey]);

@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { sb, getConfig, storedSession } from './lib/supabase.js';
 import { blockStatus, claimDevice, savedBlock, wrongApp } from './lib/account.js';
 import { IS_COPY } from './lib/appId.js';
+import { isOnline } from './lib/online.js';
+import { startSync } from './lib/sync.js';
 import Auth from './components/Auth.jsx';
 import NewPassword from './components/NewPassword.jsx';
 import AccountPage from './components/AccountPage.jsx';
@@ -41,15 +43,25 @@ export default function App() {
   useEffect(() => {
     if (!configured) return;
     const client = sb();
+    let known = false; // o Supabase já respondeu
+    // Sem internet, ele leva meio minuto tentando renovar o acesso vencido: abre com a sessão guardada
+    const guess = setTimeout(() => {
+      const s = storedSession();
+      if (s) claimDevice(s.user.id).finally(() => { if (!known) setSession(s); });
+    }, isOnline() ? 2500 : 0);
     // o primeiro evento (INITIAL_SESSION) traz a sessão guardada
     const { data } = client.auth.onAuthStateChange((event, fresh) => {
+      known = true;
       const s = fresh || (event === 'INITIAL_SESSION' ? storedSession() : null); // abrir offline
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
       // antes de mostrar a estante, tira do aparelho o que for de outra conta
       if (s) claimDevice(s.user.id).finally(() => setSession(s)); else { setRecovering(false); setSession(null); }
     });
-    return () => data.subscription.unsubscribe();
+    return () => { clearTimeout(guess); data.subscription.unsubscribe(); };
   }, [configured]);
+
+  // envia o que foi lido offline e continua os downloads que faltaram
+  useEffect(() => { if (uid) return startSync(); }, [uid]);
 
   // confere o bloqueio ao abrir e ao voltar para o app
   const [block, setBlock] = useState(null);

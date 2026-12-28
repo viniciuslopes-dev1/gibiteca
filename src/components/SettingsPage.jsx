@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getConfig, clearConfig } from '../lib/supabase.js';
-import { clearFileCache, storageEstimate, cachedIds } from '../lib/cache.js';
+import { storageEstimate } from '../lib/cache.js';
+import { refreshSaved, removeEverything, useSaved } from '../lib/downloads.js';
 import { useReaderSettings } from '../lib/settings.js';
 import { formatBytes } from '../lib/meta.js';
 import { isAdmin } from '../lib/library.js';
@@ -12,8 +13,8 @@ import { IconBack } from './icons.jsx';
 export default function SettingsPage({ session }) {
   const [settings, set] = useReaderSettings();
   const [est, setEst] = useState(null);
-  const [nCached, setNCached] = useState(0);
-  const refresh = () => { storageEstimate().then(setEst); cachedIds().then((k) => setNCached(k.length)); };
+  const nCached = useSaved().size;
+  const refresh = () => { storageEstimate().then(setEst); refreshSaved(); };
   useEffect(refresh, []);
   const [admin, setAdmin] = useState(false);
   useEffect(() => { if (!IS_COPY) isAdmin().then(setAdmin).catch(() => {}); }, []);
@@ -45,8 +46,8 @@ export default function SettingsPage({ session }) {
         </section>
         <section className="card-box">
           <h3>Armazenamento no aparelho</h3>
-          <p className="muted">{nCached} HQ(s) guardadas para ler offline{est ? ` · ${formatBytes(est.usage)} usados` : ''}.</p>
-          <button className="btn block" onClick={async () => { if (confirm('Apagar as HQs baixadas neste aparelho? Elas continuam na sua estante e podem ser baixadas de novo.')) { await clearFileCache(); refresh(); } }}>Limpar HQs offline</button>
+          <p className="muted">{nCached} {nCached === 1 ? 'HQ baixada abre' : 'HQs baixadas abrem'} sem internet{est ? ` · ${formatBytes(est.usage)} usados` : ''}. Para baixar mais, segure o dedo numa capa ou numa pasta da estante.</p>
+          <button className="btn block" onClick={async () => { if (confirm('Apagar as HQs baixadas neste aparelho? Elas continuam na sua estante e podem ser baixadas de novo.')) { await removeEverything(); refresh(); } }}>Tirar todas do aparelho</button>
         </section>
         <section className="card-box">
           <h3>Conta</h3>

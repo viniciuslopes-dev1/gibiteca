@@ -1,34 +1,27 @@
-import { useRef } from 'react';
 import { go } from '../App.jsx';
+import { useDownload } from '../lib/downloads.js';
+import { useLongPress } from '../lib/useLongPress.js';
+import Cover from './Cover.jsx';
 import { IconStar, IconMore, IconDownload, IconCheck } from './icons.jsx';
 
-export default function ComicCard({ comic, cover, offline, compact, onMenu, position, showPlace }) {
+// "away": sem internet e não baixada, então não abre agora
+export default function ComicCard({ comic, cover, offline, away, compact, onMenu, position, showPlace }) {
   const pct = comic.page_count ? Math.round(((comic.current_page + 1) / comic.page_count) * 100) : 0;
   const started = comic.current_page > 0 || comic.last_read_at;
-  const pressTimer = useRef(null);
-  const longPressed = useRef(false);
-
-  const startPress = () => {
-    longPressed.current = false;
-    pressTimer.current = setTimeout(() => { longPressed.current = true; navigator.vibrate?.(10); onMenu(); }, 480);
-  };
-  const endPress = () => clearTimeout(pressTimer.current);
+  const press = useLongPress(onMenu, () => go('/read/' + comic.id));
+  const dl = useDownload(comic.id);
 
   return (
-    <div className={'card' + (compact ? ' compact' : '')}>
-      <button
-        className="cover"
-        onClick={() => { if (!longPressed.current) go('/read/' + comic.id); }}
-        onPointerDown={startPress} onPointerUp={endPress} onPointerLeave={endPress} onPointerCancel={endPress}
-        onContextMenu={(e) => { e.preventDefault(); onMenu(); }}
-        aria-label={`Ler ${comic.title}`}
-      >
-        {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="cover-fallback">{comic.title}</span>}
+    <div className={'card' + (compact ? ' compact' : '') + (away ? ' away' : '')}>
+      <button className="cover" {...press} aria-label={`Ler ${comic.title}${away ? ', precisa de internet' : ''}`}>
+        <Cover src={cover} title={comic.title} lazy />
         {position != null && <span className="badge pos">{position}º</span>}
         {!started && !comic.finished && <span className="badge new">Nova</span>}
         {comic.finished && <span className="badge done" aria-label="Lida"><IconCheck size={12} sw={3.5} /></span>}
         {comic.favorite && <span className="fav"><IconStar filled size={16} /></span>}
-        {offline && <span className="offline" title="Disponível offline"><IconDownload size={13} /></span>}
+        {dl !== null
+          ? <span className="offline loading">{dl === 'fila' ? 'Na fila' : dl + '%'}</span>
+          : offline && <span className="offline" title="Baixada neste aparelho"><IconDownload size={13} /></span>}
         {started && !comic.finished && <span className="progress"><i style={{ width: pct + '%' }} /></span>}
       </button>
       <div className="card-meta">

@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
-import { listComics, coverUrls, canUpload } from '../lib/library.js';
-import { cachedIds, getMisc, setMisc } from '../lib/cache.js';
+import { listComics, localComics, coverUrls, canUpload } from '../lib/library.js';
+import { refreshSaved, useSaved } from '../lib/downloads.js';
+import { arcOf, seriesItems, seriesOf } from '../lib/groups.js';
+import { useOnline } from '../lib/online.js';
+import { useLongPress } from '../lib/useLongPress.js';
 import { naturalCompare } from '../lib/natural.js';
 import { byReadingOrder, comicLabel, comicPlace } from '../lib/order.js';
 import { go } from '../App.jsx';
 import ComicCard from './ComicCard.jsx';
 import UploadSheet from './UploadSheet.jsx';
 import ComicSheet from './ComicSheet.jsx';
+import Cover from './Cover.jsx';
+import { DownloadBar, DownloadRow, FolderSheet } from './Downloads.jsx';
 import { IconPlus, IconSearch, IconGear, IconBack, IconBook, IconMore } from './icons.jsx';
 
 const FILTERS = [
@@ -15,6 +20,7 @@ const FILTERS = [
   { id: 'unread', label: 'Não lidas' },
   { id: 'done', label: 'Lidas' },
   { id: 'fav', label: 'Favoritas' },
+  { id: 'down', label: 'Baixadas' },
   { id: 'series', label: 'Por série' },
 ];
 const EMPTY = {
@@ -22,6 +28,7 @@ const EMPTY = {
   unread: 'Você já começou todas as HQs da estante.',
   done: 'Nenhuma HQ lida até o fim ainda.',
   fav: 'Nenhuma favorita. Segure uma capa e toque em Favoritar.',
+  down: 'Nenhuma HQ baixada. Segure uma capa ou uma pasta para baixar e ler sem internet.',
   all: 'Nenhuma HQ.',
 };
 const SORTS = { recent: 'Recentes', title: 'Título', series: 'Série e número', last: 'Lidas por último' };
@@ -30,15 +37,19 @@ const enc = encodeURIComponent;
 export default function Library({ route }) {
   const [comics, setComics] = useState(null);
   const [covers, setCovers] = useState({});
-  const [offline, setOffline] = useState(new Set());
+  const offline = useSaved();
+  const online = useOnline();
+  const [cut, setCut] = useState(false); // tem rede, mas o servidor não respondeu
+  const away = !online || cut;
   const [error, setError] = useState(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState(() => sessionStorage.getItem('lib.filter') || 'all');
   const [sort, setSort] = useState(() => localStorage.getItem('lib.sort') || 'recent');
   const [showUpload, setShowUpload] = useState(false);
   const [canAdd, setCanAdd] = useState(false);
-  useEffect(() => { canUpload().then(setCanAdd); }, []);
+  useEffect(() => { canUpload().then(setCanAdd); }, [online]);
   const [sheet, setSheet] = useState(null);
+  const [folder, setFolder] = useState(null); // pasta segurada: {name, label, items, open}
 
   // rotas: /c/<coleção>, /c/<coleção>/<fase>, /series/<série>
   const parts = route.split('/').filter(Boolean).map(decodeURIComponent);
@@ -48,22 +59,35 @@ export default function Library({ route }) {
   const seriesName = view === 'series' ? parts[1] : null;
 
   const load = useCallback(async () => {
+    refreshSaved();
+    // primeiro a estante guardada no aparelho, depois a do servidor por cima
+    const saved = await localComics().catch(() => null);
+    if (saved) {
+      setComics(saved);
+      coverUrls(saved, { local: true }).then((u) => setCovers((o) => ({ ...u, ...o })));
+    }
     try {
       const list = await listComics();
       setComics(list);
       setError(null);
-      setMisc('estante', list); // para abrir sem internet
+      setCut(false);
       coverUrls(list).then(setCovers).catch(() => {});
-      cachedIds().then((ids) => setOffline(new Set(ids))).catch(() => {});
     } catch (e) {
-      const saved = await getMisc('estante').catch(() => null);
-      setError(navigator.onLine ? e.message : 'sem internet. Só as HQs baixadas abrem.');
-      setComics((c) => c || saved || []);
-      if (saved) coverUrls(saved).then(setCovers).catch(() => {});
-      cachedIds().then((ids) => setOffline(new Set(ids))).catch(() => {});
+      const network = e.offline || /fetch|network|load failed/i.test(e.message || '');
+      setCut(network);
+      setError(network ? null : e.message);
+      setComics((c) => c || []);
     }
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, online]);
+  // servidor sem resposta: tenta de novo ao voltar para o app
+  useEffect(() => {
+    if (!cut) return;
+    const on = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', on);
+    const t = setInterval(on, 30_000);
+    return () => { document.removeEventListener('visibilitychange', on); clearInterval(t); };
+  }, [cut, load]);
   useEffect(() => { sessionStorage.setItem('lib.filter', filter); }, [filter]);
   useEffect(() => { localStorage.setItem('lib.sort', sort); }, [sort]);
   useEffect(() => { window.scrollTo(0, 0); }, [route]);
@@ -82,7 +106,7 @@ export default function Library({ route }) {
   };
 
   const all = comics || [];
-  const cardProps = (c, extra = {}) => ({ comic: c, cover: covers[c.id], offline: offline.has(c.id), onMenu: () => setSheet(c), ...extra });
+  const cardProps = (c, extra = {}) => ({ comic: c, cover: covers[c.id], offline: offline.has(c.id), away: away && !offline.has(c.id), onMenu: () => setSheet(c), ...extra });
 
   // ---------- coleções e fases ----------
   const collections = useMemo(() => {
@@ -98,7 +122,7 @@ export default function Library({ route }) {
   const arcsOf = (items) => {
     const m = new Map();
     for (const c of items) {
-      const k = c.arc || 'Outras';
+      const k = arcOf(c);
       if (!m.has(k)) m.set(k, { name: k, order: c.arc_order ?? 1e9, items: [] });
       m.get(k).items.push(c);
     }
@@ -120,6 +144,7 @@ export default function Library({ route }) {
     else if (filter === 'unread') l = l.filter((c) => !c.current_page && !c.finished);
     else if (filter === 'done') l = l.filter((c) => c.finished);
     else if (filter === 'fav') l = l.filter((c) => c.favorite);
+    else if (filter === 'down') l = l.filter((c) => offline.has(c.id));
     const by = {
       recent: (a, b) => b.created_at.localeCompare(a.created_at),
       title: (a, b) => naturalCompare(a.title, b.title),
@@ -127,12 +152,12 @@ export default function Library({ route }) {
       last: (a, b) => (b.last_read_at || '').localeCompare(a.last_read_at || ''),
     }[sort];
     return [...l].sort(by);
-  }, [all, query, filter, sort]);
+  }, [all, query, filter, sort, filter === 'down' && offline]);
 
   const seriesGroups = useMemo(() => {
     const m = new Map();
     for (const c of all) {
-      const k = c.series || c.title;
+      const k = seriesOf(c);
       if (!m.has(k)) m.set(k, []);
       m.get(k).push(c);
     }
@@ -165,6 +190,14 @@ export default function Library({ route }) {
   let body;
   if (comics === null) {
     body = <div className="grid">{Array.from({ length: 9 }, (_, i) => <div key={i} className="card skeleton"><div className="cover" /></div>)}</div>;
+  } else if (comics.length === 0 && away) {
+    body = (
+      <div className="empty">
+        <IconBook size={56} />
+        <h2>Sem internet</h2>
+        <p className="muted">Conecte-se uma vez para carregar a estante. Depois ela abre sem internet, com as HQs que você baixar.</p>
+      </div>
+    );
   } else if (comics.length === 0) {
     body = (
       <div className="empty">
@@ -182,19 +215,21 @@ export default function Library({ route }) {
     body = (
       <>
         <CollectionHero name={colName} items={items} arcs={arcs.length} covers={covers} next={next} />
+        {items.length > 1 && <div className="dl-page"><DownloadRow label="a coleção inteira" items={items} /></div>}
         <section>
           <div className="section-head"><h3>Fases</h3><span className="muted small">{arcs.length} fases · {items.length} HQs</span></div>
           <div className="folder-list">
             {arcs.map((a, i) => (
               <FolderRow key={a.name} index={i + 1} name={a.name} items={a.items} covers={covers}
-                onOpen={() => go('/c/' + enc(colName) + '/' + enc(a.name))} />
+                onOpen={() => go('/c/' + enc(colName) + '/' + enc(a.name))}
+                onHold={() => setFolder({ name: a.name, label: 'a fase inteira', items: a.items, open: '/c/' + enc(colName) + '/' + enc(a.name) })} />
             ))}
           </div>
         </section>
       </>
     );
   } else if (view === 'arc') {
-    const items = (collections.find((c) => c.name === colName)?.items || []).filter((c) => (c.arc || 'Outras') === arcName);
+    const items = (collections.find((c) => c.name === colName)?.items || []).filter((c) => arcOf(c) === arcName);
     const next = items.find((c) => !c.finished);
     body = (
       <section>
@@ -202,16 +237,18 @@ export default function Library({ route }) {
           <h3>{items.length} HQs na ordem de leitura</h3>
           {next && <button className="btn primary small" onClick={() => go('/read/' + next.id)}>{next.current_page > 0 ? 'Continuar' : 'Ler'}</button>}
         </div>
+        {items.length > 1 && <div className="dl-page"><DownloadRow label="a fase inteira" items={items} /></div>}
         <div className="grid">
           {items.map((c, i) => <ComicCard key={c.id} {...cardProps(c, { position: i + 1 })} />)}
         </div>
       </section>
     );
   } else if (view === 'series') {
-    const items = all.filter((c) => (c.series || c.title) === seriesName).sort((a, b) => naturalCompare(a.issue || '', b.issue || ''));
+    const items = seriesItems(all, seriesName);
     body = (
       <section>
-        <div className="section-head"><h3>{items.length} edições</h3></div>
+        <div className="section-head"><h3>{items.length} {items.length === 1 ? 'edição' : 'edições'}</h3></div>
+        {items.length > 1 && <div className="dl-page"><DownloadRow label="a série inteira" items={items} /></div>}
         <div className="grid">{items.map((c) => <ComicCard key={c.id} {...cardProps(c)} />)}</div>
       </section>
     );
@@ -251,7 +288,8 @@ export default function Library({ route }) {
                   {collections.map((col) => (
                     <FolderRow key={col.name} name={col.name} items={col.items} covers={covers} big
                       sub={`${arcsOf(col.items).length} fases · ${col.items.length} HQs`}
-                      onOpen={() => go('/c/' + enc(col.name))} />
+                      onOpen={() => go('/c/' + enc(col.name))}
+                      onHold={() => setFolder({ name: col.name, label: 'a coleção inteira', items: col.items, open: '/c/' + enc(col.name) })} />
                   ))}
                 </div>
               </section>
@@ -268,7 +306,8 @@ export default function Library({ route }) {
             {seriesGroups.map((g) => (
               <FolderRow key={g.name} name={g.name} items={g.items} covers={covers}
                 sub={`${g.items.length} ${g.items.length === 1 ? 'edição' : 'edições'}`}
-                onOpen={() => go('/series/' + enc(g.name))} />
+                onOpen={() => go('/series/' + enc(g.name))}
+                onHold={() => setFolder({ name: g.name, label: 'a série inteira', items: g.items, open: '/series/' + enc(g.name) })} />
             ))}
           </div>
         ) : (
@@ -291,32 +330,38 @@ export default function Library({ route }) {
   return (
     <main className="library">
       {header}
-      {error && <div className="banner err">Não consegui carregar a estante: {error}</div>}
+      {error && <div className="banner err">Não consegui atualizar a estante: {error}</div>}
+      {away && all.length > 0 && <div className="banner info">Você está sem internet. {offline.size ? 'As HQs baixadas abrem normalmente.' : 'Nenhuma HQ foi baixada neste aparelho.'}</div>}
       {body}
-      {showUpload && <UploadSheet onClose={() => setShowUpload(false)} onUploaded={(c) => { setComics((l) => [c, ...(l || [])]); coverUrls([c]).then((u) => setCovers((o) => ({ ...o, ...u }))); setOffline((s) => new Set([...s, c.id])); }} />}
-      {sheet && <ComicSheet comic={sheet} cover={covers[sheet.id]} offline={offline.has(sheet.id)} onClose={() => setSheet(null)} onChanged={onChanged} onOfflineChange={(id, on) => setOffline((s) => { const n = new Set(s); on ? n.add(id) : n.delete(id); return n; })} />}
+      {showUpload && <UploadSheet onClose={() => setShowUpload(false)} onUploaded={(c) => { setComics((l) => [c, ...(l || [])]); coverUrls([c]).then((u) => setCovers((o) => ({ ...o, ...u }))); }} />}
+      {sheet && <ComicSheet comic={sheet} all={all} cover={covers[sheet.id]} onClose={() => setSheet(null)} onChanged={onChanged} />}
+      {folder && <FolderSheet folder={folder} onClose={() => setFolder(null)} />}
+      <DownloadBar comics={all} />
     </main>
   );
 }
 
 // Linha de pasta: capas empilhadas, nome completo, contagem e progresso
-function FolderRow({ name, items, covers, onOpen, index, sub, big }) {
+function FolderRow({ name, items, covers, onOpen, onHold, index, sub, big }) {
+  const press = useLongPress(onHold, onOpen);
+  const saved = useSaved();
+  const have = items.filter((c) => saved.has(c.id)).length;
   const read = items.filter((c) => c.finished).length;
   const pct = items.length ? Math.round((read / items.length) * 100) : 0;
   const preview = items.slice(0, 3);
   return (
-    <button className={'folder' + (big ? ' big' : '')} onClick={onOpen}>
+    <button className={'folder' + (big ? ' big' : '')} {...press}>
       <div className="folder-covers">
         {preview.map((c, i) => (
           <div key={c.id} className="fc" style={{ '--i': i }}>
-            {covers[c.id] ? <img src={covers[c.id]} alt="" loading="lazy" /> : null}
+            <Cover src={covers[c.id]} lazy />
           </div>
         ))}
       </div>
       <div className="folder-info">
         {index != null && <span className="folder-index">Fase {index}</span>}
         <div className="folder-name">{name}</div>
-        <div className="muted small">{sub || `${items.length} HQs`}{read ? ` · ${read} lidas` : ''}</div>
+        <div className="muted small">{sub || `${items.length} HQs`}{read ? ` · ${read} lidas` : ''}{have ? ` · ${have === items.length ? 'baixada' : `${have} no aparelho`}` : ''}</div>
         <div className="folder-bar"><i style={{ width: pct + '%' }} /></div>
       </div>
       <span className="folder-chev">›</span>
@@ -334,7 +379,7 @@ function CollectionHero({ name, items, arcs, covers, next }) {
       <div className="hero-top">
         <div className="hero-covers">
           {items.slice(0, 4).map((c, i) => (
-            <div key={c.id} className="hc" style={{ '--i': i }}>{covers[c.id] ? <img src={covers[c.id]} alt="" /> : null}</div>
+            <div key={c.id} className="hc" style={{ '--i': i }}><Cover src={covers[c.id]} /></div>
           ))}
         </div>
         <div className="hero-info">
@@ -365,7 +410,7 @@ function ContinueHero({ comic, cover, onMenu }) {
     <section className="continue">
       {cover && <div className="hero-bg" style={{ backgroundImage: `url(${cover})` }} />}
       <button className="continue-cover" onClick={() => go('/read/' + comic.id)} onContextMenu={(e) => { e.preventDefault(); onMenu(); }} aria-label={`Continuar ${comic.title}`}>
-        {cover ? <img src={cover} alt="" /> : <span className="cover-fallback">{comic.title}</span>}
+        <Cover src={cover} title={comic.title} />
       </button>
       <div className="continue-info">
         <span className="hero-kicker">Continuar lendo</span>

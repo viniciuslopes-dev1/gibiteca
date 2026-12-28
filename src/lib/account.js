@@ -1,7 +1,8 @@
 // Conta do cliente: cadastro, senha, e-mail, espaço, cópia dos dados e exclusão
 import { sb } from './supabase.js';
 import { APP, NS } from './appId.js';
-import { callFunction, clearLocalData, isAdmin } from './library.js';
+import { callFunction, clearLocalData, flushProgress, isAdmin } from './library.js';
+import { withTimeout } from './online.js';
 
 export const MIN_PASSWORD = 10;
 const UID_KEY = NS + '.uid';
@@ -57,6 +58,7 @@ export async function confirmEmailChange(email, token) {
 
 // ---------- sair ----------
 export async function signOut(scope = 'local') {
+  await withTimeout(flushProgress(), 3000).catch(() => {}); // o que foi lido offline vai antes de apagar tudo daqui
   const { error } = await sb().auth.signOut({ scope });
   // sem internet, este aparelho sai do mesmo jeito; sair de todos depende do servidor
   if (error && scope !== 'local') throw error;
