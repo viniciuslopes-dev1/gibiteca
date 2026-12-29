@@ -97,7 +97,7 @@ Em Configurações → Abrir administração, só para quem está em `admins`. Q
 1. Na Cloudflare, ative o R2 e crie o bucket `gibiteca`.
 2. No bucket, em Settings → CORS Policy, cole:
    ```json
-   [{"AllowedOrigins":["https://viniciuslopes-dev1.github.io","http://localhost:5173"],"AllowedMethods":["GET","PUT"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]
+   [{"AllowedOrigins":["https://viniciuslopes-dev1.github.io","https://hqverso.vercel.app","http://localhost:5173"],"AllowedMethods":["GET","PUT"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]
    ```
 3. Em R2 → Manage API tokens, crie um token "Object Read & Write" só para esse bucket.
 4. No Supabase, em Edge Functions → Secrets, crie `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (e `R2_BUCKET`, se o nome não for `gibiteca`).
@@ -105,6 +105,8 @@ Em Configurações → Abrir administração, só para quem está em `admins`. Q
 ### App à venda e cópia pessoal
 
 O mesmo código e o mesmo Supabase servem dois apps. `VITE_APP=copia` no build gera a cópia de uso pessoal; sem ela, sai o app à venda (`src/lib/appId.js`). A coluna `app` (`venda` ou `copia`) em `comics`, `uploads` e `accounts` diz de quem é cada coisa, e o servidor separa: cliente não vê HQ da cópia, conta da cópia não vê o catálogo de venda. Administradores entram nos dois.
+
+https://hqverso.vercel.app publica a cópia, sem a opção de enviar HQ: `VITE_APP=copia` e `VITE_UPLOAD=nao` nas variáveis de produção do projeto na Vercel. `VITE_UPLOAD=nao` só esconde o envio na tela; as permissões continuam no servidor.
 
 | | HQs | Segredos no Supabase | Bucket padrão |
 |---|---|---|---|

@@ -203,7 +203,7 @@ export default function Library({ route }) {
       <div className="empty">
         <IconBook size={56} />
         <h2>Sua estante está vazia</h2>
-        <p className="muted">Adicione HQs em CBZ, CBR, CB7, CBT ou PDF. A capa e as páginas são lidas automaticamente.</p>
+        {canAdd && <p className="muted">Adicione HQs em CBZ, CBR, CB7, CBT ou PDF. A capa e as páginas são lidas automaticamente.</p>}
         {canAdd && <button className="btn primary" onClick={() => setShowUpload(true)}><IconPlus size={18} /> Adicionar HQs</button>}
       </div>
     );
