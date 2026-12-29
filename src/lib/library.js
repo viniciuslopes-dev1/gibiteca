@@ -1,5 +1,5 @@
 // Acesso às HQs: registros no Supabase, arquivos no Cloudflare R2, capas no bucket comics
-import { APP, IS_COPY, NS, UPLOAD_ON } from './appId.js';
+import { APP, IS_COPY, NS } from './appId.js';
 import { sb, storedSession, BUCKET } from './supabase.js';
 import { openBook, makeCover, sniffFormat } from './formats.js';
 import { parseFileName } from './meta.js';
@@ -55,7 +55,7 @@ export async function isAdmin() {
   return adminCheck.value;
 }
 // Na cópia, só o dono envia; no app à venda, cada cliente envia para a própria estante
-export const canUpload = async () => UPLOAD_ON && (!IS_COPY || isAdmin());
+export const canUpload = async () => !IS_COPY || isAdmin();
 export async function canEdit(comic) {
   return comic.in_catalog ? isAdmin() : comic.user_id === (await myUserId());
 }

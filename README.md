@@ -107,7 +107,7 @@ Em Configurações → Abrir administração, só para quem está em `admins`. Q
 
 O mesmo código e o mesmo Supabase servem dois apps. `VITE_APP=copia` no build gera a cópia de uso pessoal; sem ela, sai o app à venda (`src/lib/appId.js`). A coluna `app` (`venda` ou `copia`) em `comics`, `uploads` e `accounts` diz de quem é cada coisa, e o servidor separa: cliente não vê HQ da cópia, conta da cópia não vê o catálogo de venda. Administradores entram nos dois.
 
-https://hqverso.vercel.app publica a cópia, sem a opção de enviar HQ: `VITE_APP=copia` e `VITE_UPLOAD=nao` nas variáveis de produção do projeto na Vercel. `VITE_UPLOAD=nao` só esconde o envio na tela; as permissões continuam no servidor.
+https://hqverso.vercel.app publica a cópia: `VITE_APP=copia` nas variáveis de produção do projeto na Vercel. Na cópia, só o administrador envia HQ; as outras contas só leem.
 
 | | HQs | Segredos no Supabase | Bucket padrão |
 |---|---|---|---|
