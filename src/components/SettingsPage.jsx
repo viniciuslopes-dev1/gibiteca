@@ -17,7 +17,7 @@ export default function SettingsPage({ session }) {
   const refresh = () => { storageEstimate().then(setEst); refreshSaved(); };
   useEffect(refresh, []);
   const [admin, setAdmin] = useState(false);
-  useEffect(() => { if (!IS_COPY) isAdmin().then(setAdmin).catch(() => {}); }, []);
+  useEffect(() => { isAdmin().then(setAdmin).catch(() => {}); }, []);
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
   return (
@@ -36,7 +36,7 @@ export default function SettingsPage({ session }) {
         {admin && (
           <section className="card-box">
             <h3>Administração</h3>
-            <p className="muted">Clientes, catálogo, pedidos sobre dados e registro.</p>
+            <p className="muted">{IS_COPY ? 'Quem tem conta aqui, com bloqueio de acesso.' : 'Clientes, catálogo, pedidos sobre dados e registro.'}</p>
             <button className="btn block" onClick={() => go('/admin')}>Abrir administração</button>
           </section>
         )}

@@ -79,7 +79,8 @@ Testes contra um Supabase local (precisa de Docker): `tests/integration/up.sh &&
 Em Configurações → Abrir administração, só para quem está em `admins`. Quem barra é o banco: toda função `admin_*` passa por `admin_guard()`.
 
 - **O que faz:** lista clientes, espaço e assinatura; bloqueia conta; muda o limite; dá e tira acesso de administrador; responde pedidos sobre dados; cuida do catálogo; cria contas de teste.
-- **O que não faz:** mostrar as HQs que o cliente enviou para a própria estante, nem as contas da cópia pessoal. Na cópia, a área não aparece.
+- **O que não faz:** mostrar as HQs que o cliente enviou para a própria estante.
+- **Na cópia pessoal** a área só lista as contas da cópia (e as de administrador), bloqueia e desbloqueia. No app à venda, as contas da cópia não aparecem.
 - **Mudanças em contas e pedidos** exigem senha digitada nos últimos 15 minutos.
 - **Registro:** `admin_log` guarda quem fez o quê por 5 anos, sem e-mails. Ninguém altera pelo app nem pela chave do servidor.
 - **Conta bloqueada:** não lê, não baixa nem envia. Ainda baixa os próprios dados, faz pedidos, cancela a assinatura e apaga a conta. Um link de download já entregue vale até uma hora. A cobrança não para sozinha.

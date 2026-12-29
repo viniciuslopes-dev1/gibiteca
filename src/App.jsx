@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { sb, getConfig, storedSession } from './lib/supabase.js';
 import { blockStatus, claimDevice, savedBlock, wrongApp } from './lib/account.js';
-import { IS_COPY } from './lib/appId.js';
 import { isOnline } from './lib/online.js';
 import { startSync } from './lib/sync.js';
 import Auth from './components/Auth.jsx';
@@ -86,7 +85,7 @@ export default function App() {
   if (route === '/conta') return <AccountPage session={session} />;
   if (route.startsWith('/settings')) return <SettingsPage session={session} />;
   if (block) return <Blocked reason={block.reason} onRetry={() => blockStatus(uid).then(setBlock).catch(() => {})} />;
-  if (!IS_COPY && /^\/admin(\/|$)/.test(route)) return <Suspense fallback={<div className="splash"><div className="spinner" /></div>}><AdminPage session={session} route={route} /></Suspense>;
+  if (/^\/admin(\/|$)/.test(route)) return <Suspense fallback={<div className="splash"><div className="spinner" /></div>}><AdminPage session={session} route={route} /></Suspense>;
   const readMatch = route.match(/^\/read\/([\w-]+)/);
   if (readMatch) return <Reader key={readMatch[1]} comicId={readMatch[1]} />;
   return <Library session={session} route={route} />;

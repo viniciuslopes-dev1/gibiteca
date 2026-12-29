@@ -1,6 +1,7 @@
 // Área de administrador. Quem decide o que cada pessoa pode é o banco (supabase/migrations/…_admin.sql);
 // aqui só se chama e se mostra.
 import { sb } from './supabase.js';
+import { APP } from './appId.js';
 import { callFunction, listComics } from './library.js';
 import { removeCachedFile } from './cache.js';
 
@@ -15,8 +16,8 @@ async function call(name, params) {
 }
 
 export const isAdmin = async () => (await call('is_admin')) === true;
-export const summary = () => call('admin_summary');
-export const clients = (search, filter, offset = 0) => call('admin_clients', { p_search: search, p_filter: filter, p_offset: offset });
+export const summary = () => call('admin_summary', { p_app: APP });
+export const clients = (search, filter, offset = 0) => call('admin_clients', { p_app: APP, p_search: search, p_filter: filter, p_offset: offset });
 export const client = (id) => call('admin_client', { p_user: id });
 export const requests = (answered, offset = 0) => call('admin_requests', { p_answered: answered, p_offset: offset });
 export const log = (before = null, target = null) => call('admin_log_page', { p_before: before, p_target: target });

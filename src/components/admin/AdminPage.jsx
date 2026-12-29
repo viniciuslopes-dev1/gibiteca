@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from '../../lib/admin.js';
 import { signIn } from '../../lib/account.js';
+import { IS_COPY } from '../../lib/appId.js';
 import { formatBytes } from '../../lib/meta.js';
 import { go } from '../../App.jsx';
 import ComicSheet from '../ComicSheet.jsx';
@@ -9,6 +10,7 @@ import { IconBack } from '../icons.jsx';
 import './admin.css';
 
 const { fmtDay, fmtTime, fmtMoney } = api;
+// Na cópia pessoal só há contas: catálogo, pedidos e cobrança são do app à venda
 const TABS = [['/admin', 'Clientes'], ['/admin/catalogo', 'Catálogo'], ['/admin/pedidos', 'Pedidos'], ['/admin/registro', 'Registro']];
 
 export default function AdminPage({ session, route }) {
@@ -23,13 +25,13 @@ export default function AdminPage({ session, route }) {
     <div className="library settings-page admin">
       <header className="topbar">
         <button className="icon-btn" onClick={() => go(id ? '/admin' : '/settings')} aria-label="Voltar"><IconBack /></button>
-        <h1 className="topbar-title">{id ? 'Cliente' : 'Administração'}</h1>
+        <h1 className="topbar-title">{id ? (IS_COPY ? 'Conta' : 'Cliente') : 'Administração'}</h1>
       </header>
       <main className="settings-body">
         {state === 'loading' && <p className="muted">Carregando…</p>}
         {state === 'no' && <p className="card-box">Esta área é só para administradores.</p>}
         {state === 'erro' && <Failed onRetry={look} />}
-        {state === 'yes' && (id ? <Client key={id} id={id} email={session.user.email} /> : (
+        {state === 'yes' && (id ? <Client key={id} id={id} email={session.user.email} /> : IS_COPY ? <Clients email={session.user.email} /> : (
           <>
             <nav className="seg" aria-label="Áreas">
               {TABS.map(([to, label]) => <button key={to} className={route === to ? 'on' : ''} aria-current={route === to ? 'page' : undefined} onClick={() => go(to)}>{label}</button>)}
@@ -80,7 +82,8 @@ function List({ pages, empty, children }) {
 }
 
 // ---------- clientes ----------
-const FILTERS = { todos: 'Todos', em_dia: 'Em dia', atrasados: 'Atrasados', atencao: 'Precisa de atenção', bloqueados: 'Bloqueados', admins: 'Administradores' };
+const FILTERS = IS_COPY ? { todos: 'Todas', bloqueados: 'Bloqueadas', admins: 'Administradores' }
+  : { todos: 'Todos', em_dia: 'Em dia', atrasados: 'Atrasados', atencao: 'Precisa de atenção', bloqueados: 'Bloqueados', admins: 'Administradores' };
 
 function Clients({ email }) {
   const [sum, setSum] = useState(null);
@@ -95,7 +98,16 @@ function Clients({ email }) {
   }, [search, filter]);
   return (
     <>
-      {sum && (
+      {sum && IS_COPY && (
+        <>
+          <dl className="admin-stats">
+            <div><dt>Contas</dt><dd>{sum.clients}</dd></div>
+            <div><dt>Bloqueadas</dt><dd>{sum.blocked}</dd></div>
+          </dl>
+          {sum.pending.length > 0 && <p className="muted small">Liberadas que ainda não criaram a conta: {sum.pending.join(', ')}.</p>}
+        </>
+      )}
+      {sum && !IS_COPY && (
         <dl className="admin-stats">
           <div><dt>Contas</dt><dd>{sum.clients}</dd></div>
           <div><dt>Assinaturas em dia</dt><dd>{sum.paying}</dd></div>
@@ -103,9 +115,9 @@ function Clients({ email }) {
           <div><dt>Espaço usado</dt><dd>{formatBytes(sum.used)}</dd></div>
         </dl>
       )}
-      {sum?.billing !== 'on' && sum && <p className="muted small">A cobrança está {sum.billing === 'test' ? 'em teste' : 'desligada'}: ninguém paga nem é barrado por falta de assinatura.</p>}
-      {sum?.requests > 0 && <button className="btn block" onClick={() => go('/admin/pedidos')}>{sum.requests} {sum.requests === 1 ? 'pedido' : 'pedidos'} sem resposta{sum.late > 0 ? `, ${sum.late} fora do prazo` : ''}</button>}
-      <TestAccount email={email} onDone={() => { pages.reload(); api.summary().then(setSum).catch(() => {}); }} />
+      {!IS_COPY && sum && sum.billing !== 'on' && <p className="muted small">A cobrança está {sum.billing === 'test' ? 'em teste' : 'desligada'}: ninguém paga nem é barrado por falta de assinatura.</p>}
+      {!IS_COPY && sum?.requests > 0 && <button className="btn block" onClick={() => go('/admin/pedidos')}>{sum.requests} {sum.requests === 1 ? 'pedido' : 'pedidos'} sem resposta{sum.late > 0 ? `, ${sum.late} fora do prazo` : ''}</button>}
+      {!IS_COPY && <TestAccount email={email} onDone={() => { pages.reload(); api.summary().then(setSum).catch(() => {}); }} />}
       <input className="field" type="search" aria-label="Buscar por e-mail" placeholder="Buscar por e-mail" autoCapitalize="none" value={text} onChange={(e) => setText(e.target.value)} />
       <select className="field" aria-label="Mostrar" value={filter} onChange={(e) => setFilter(e.target.value)}>
         {Object.entries(FILTERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -115,7 +127,8 @@ function Clients({ email }) {
           <li key={c.user_id}>
             <button onClick={() => go('/admin/cliente/' + c.user_id)}>
               <strong>{c.email}</strong>
-              <span className="muted small">{api.subLabel(c)} · {formatBytes(c.used)}{c.quota_bytes !== null ? ` de ${formatBytes(c.quota_bytes)}` : ''}</span>
+              <span className="muted small">{IS_COPY ? (c.last_sign_in_at ? `Último login em ${fmtTime(c.last_sign_in_at)}` : 'Nunca entrou')
+                : `${api.subLabel(c)} · ${formatBytes(c.used)}${c.quota_bytes !== null ? ` de ${formatBytes(c.quota_bytes)}` : ''}`}</span>
               <Tags c={c} />
             </button>
           </li>
@@ -232,12 +245,12 @@ function Client({ id, email }) {
           ['Conta criada', fmtDay(c.created_at)],
           ['E-mail confirmado', c.confirmed_at ? fmtDay(c.confirmed_at) : 'Não'],
           ['Último login', fmtTime(c.last_sign_in_at)],
-          ['Aceite dos termos', c.terms ? `versão ${fmtDay(c.terms.versao)}, em ${fmtDay(c.terms.aceito_em)}` : 'Não registrado'],
-          ['Pedidos sobre dados', c.requests],
+          !IS_COPY && ['Aceite dos termos', c.terms ? `versão ${fmtDay(c.terms.versao)}, em ${fmtDay(c.terms.aceito_em)}` : 'Não registrado'],
+          !IS_COPY && ['Pedidos sobre dados', c.requests],
         ]} />
       </section>
 
-      <section className="card-box">
+      {!IS_COPY && <section className="card-box">
         <h3>Assinatura</h3>
         <p>{api.subLabel(c)}</p>
         {sub?.attention && <p className="err">{sub.attention}</p>}
@@ -253,9 +266,9 @@ function Client({ id, email }) {
             <ul className="admin-list plain">{c.payments.map((p, i) => <li key={i}>{fmtDay(p.due_date)} · {fmtMoney(p.amount_cents)} · {api.payLabel(p.status)}</li>)}</ul>
           </>
         )}
-      </section>
+      </section>}
 
-      <section className="card-box">
+      {!IS_COPY && <section className="card-box">
         <h3>Espaço</h3>
         <p className="muted">{formatBytes(c.used)} {c.quota_bytes === null ? 'usados, sem limite' : `de ${formatBytes(c.quota_bytes)}`} · {c.files} {c.files === 1 ? 'arquivo' : 'arquivos'}</p>
         <Change email={email} label="Mudar o limite" confirmLabel="Salvar limite" onDone={load}
@@ -265,16 +278,18 @@ function Client({ id, email }) {
           <input id="quota" className="field" type="number" inputMode="decimal" min="0" max="1024" step="any" value={noLimit ? '' : quota} disabled={noLimit} onChange={(e) => setQuota(e.target.value)} required />
           <p className="muted small">Baixar o limite não apaga nada: só impede novos envios.</p>
         </Change>
-      </section>
+      </section>}
 
+      {c.is_admin && IS_COPY && <p className="muted">Conta de administrador não pode ser bloqueada.</p>}
       {!c.is_admin && (
         <section className="card-box danger-box">
           <h3>Bloqueio</h3>
           {c.blocked_at ? (
-            <Change email={email} label="Desbloquear a conta" confirmLabel="Desbloquear" text="A pessoa volta a abrir a estante e a enviar HQs." act={() => api.setBlock(id, false)} onDone={load} />
+            <Change email={email} label="Desbloquear a conta" confirmLabel="Desbloquear" text={IS_COPY ? 'A pessoa volta a abrir a estante e a ler.' : 'A pessoa volta a abrir a estante e a enviar HQs.'} act={() => api.setBlock(id, false)} onDone={load} />
           ) : (
             <Change email={email} danger label="Bloquear a conta" confirmLabel="Bloquear" act={() => api.setBlock(id, true, reason)} onDone={() => { setReason(''); load(); }}
-              text="A pessoa deixa de abrir a estante, baixar e enviar HQs. Nada é apagado. Ela ainda consegue baixar os dados, cancelar a assinatura e apagar a conta.">
+              text={IS_COPY ? 'A pessoa deixa de abrir a estante, ler e baixar HQs. Nada é apagado. Ela ainda consegue baixar os próprios dados e apagar a conta.'
+                : 'A pessoa deixa de abrir a estante, baixar e enviar HQs. Nada é apagado. Ela ainda consegue baixar os dados, cancelar a assinatura e apagar a conta.'}>
               {charging && <p className="err">A cobrança da assinatura continua até ela ser cancelada.</p>}
               <label htmlFor="reason">Motivo (a pessoa vai ler)</label>
               <textarea id="reason" className="field" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} required />
@@ -283,7 +298,7 @@ function Client({ id, email }) {
         </section>
       )}
 
-      <section className="card-box">
+      {!IS_COPY && <section className="card-box">
         <h3>Administrador</h3>
         {c.is_admin ? (
           <Change email={email} danger label="Tirar o acesso de administrador" confirmLabel="Tirar acesso" act={() => api.setAdmin(id, false)}
@@ -293,7 +308,7 @@ function Client({ id, email }) {
           <Change email={email} label="Tornar administrador" confirmLabel="Tornar administrador" act={() => api.setAdmin(id, true)} onDone={load}
             text="A pessoa passa a ver todos os clientes, bloquear contas e definir outros administradores." />
         )}
-      </section>
+      </section>}
 
       <section className="card-box">
         <h3>Registro desta conta</h3>

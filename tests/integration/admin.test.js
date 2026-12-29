@@ -101,6 +101,7 @@ test('administrador vê conta, espaço e assinatura, e não vê as HQs', async (
   // quem é só da cópia pessoal não é cliente
   assert.equal(ok(await service.from('accounts').select('app').eq('user_id', LEITORA).single()).app, 'copia');
   assert.equal(ok(await D.c.rpc('admin_clients', { p_search: 'leitora@teste.local' })).total, 0);
+  assert.equal(ok(await D.c.rpc('admin_summary', { p_app: 'venda' })).clients, total);
   assert.ok(!JSON.stringify([list, one]).match(/secreto|comic\.pdf/));
   assert.deepEqual(ok(await D.c.from('comics').select('id').eq('id', hqA.id)), []);
   assert.equal((await fn(D.c, 'r2', { action: 'get', keys: [hqA.key] })).status, 403);
@@ -131,6 +132,27 @@ test('leitora bloqueada não vê a estante compartilhada', async () => {
   assert.deepEqual(ok(await L.c.from('comics').select('id')), []);
   ok(await D.c.rpc('admin_set_block', { p_user: L.id, p_blocked: false }));
   assert.equal(ok(await L.c.from('comics').select('id')).length, 1);
+});
+
+test('cópia: lista as contas dela e as de administrador, sem as de cliente', async () => {
+  const list = (extra) => D.c.rpc('admin_clients', { p_app: 'copia', p_search: '', p_filter: 'todos', p_offset: 0, ...extra });
+  const seen = ok(await list()).rows.map((r) => r.user_id);
+  assert.ok(seen.includes(LEITORA) && seen.includes(DONO));
+  assert.ok(!seen.includes(A.id) && !seen.includes(B.id));
+  const convidada = `adm-convidada-${run}@teste.local`;
+  assert.equal(ok(await service.rpc('convidar_para_copia', { p_email: convidada })), 'ok');
+  ok(await D.c.rpc('admin_set_block', { p_user: LEITORA, p_blocked: true, p_reason: 'teste' }));
+  const s = ok(await D.c.rpc('admin_summary', { p_app: 'copia' }));
+  assert.equal(s.clients, seen.length); assert.equal(s.blocked, 1); assert.ok(s.pending.includes(convidada));
+  assert.deepEqual(ok(await list({ p_filter: 'bloqueados' })).rows.map((r) => r.user_id), [LEITORA]);
+  const L = await login('leitora@teste.local', 'senha-de-teste-1');
+  assert.equal((await fn(L.c, 'r2', { action: 'get', keys: [`${DONO}/${HQ_PESSOAL}/comic.pdf`] })).code, 'conta_bloqueada');
+  ok(await D.c.rpc('admin_set_block', { p_user: LEITORA, p_blocked: false }));
+  denied(await list({ p_app: 'outro' }));
+  for (const c of [A.c, L.c, client()]) {
+    denied(await c.rpc('admin_summary', { p_app: 'copia' }));
+    denied(await c.rpc('admin_clients', { p_app: 'copia', p_search: '', p_filter: 'todos', p_offset: 0 }));
+  }
 });
 
 test('limite de espaço vale no envio', async () => {
