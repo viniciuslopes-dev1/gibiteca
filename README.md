@@ -44,10 +44,10 @@ A URL e a chave publicável do projeto Supabase já estão em `src/lib/supabase.
 
 ## Publicar
 
-O app é estático (`npm run build` gera `dist/`). Duas opções:
+O app é estático (`npm run build` gera `dist/`):
 
-- **Vercel:** importe o repositório em vercel.com/new. Ele detecta o Vite sozinho.
-- **GitHub Pages:** o workflow `.github/workflows/pages.yml` publica a cada push na `main`. Em Settings → Pages, escolha "GitHub Actions". (Pages em repositório privado exige plano pago do GitHub.)
+- **Vercel (endereço principal):** https://hqverso.vercel.app publica a cada push na `main`.
+- **GitHub Pages:** o app à venda está parado (29/12/2026). O workflow `.github/workflows/pages.yml` publica só a pasta `desvio/`, que manda para o endereço da Vercel. O código e o banco da venda continuam guardados; o começo do workflow diz como voltar.
 
 No Supabase, em Authentication → URL Configuration, coloque a URL publicada em **Site URL** para o link de confirmação de e-mail voltar para o app.
 
