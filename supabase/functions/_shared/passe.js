@@ -1,6 +1,6 @@
 // Regras do pagamento único. Não conhece Deno nem Supabase: recebe `asaas` (asaas.js) e `repo` (passeRepo.js),
 // e por isso roda igual nos testes. A situação vem sempre da API do Asaas, nunca do navegador nem do aviso recebido.
-import { brDate, validCpf } from './billing.js';
+import { brDate, validCpf } from './br.js';
 
 export class PassError extends Error {
   constructor(status, message, code = 'recusado') { super(message); this.status = status; this.code = code; }

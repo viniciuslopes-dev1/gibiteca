@@ -2,6 +2,9 @@
 // e por isso roda igual nos testes. Um aviso do Asaas nunca é aceito pelo conteúdo: ele só diz qual
 // cobrança olhar, e a situação dela é buscada de novo na API. Assim a ordem dos avisos não importa.
 
+import { brDate, validCpf } from './br.js';
+export { brDate, validCpf };
+
 export class BillingError extends Error {
   constructor(status, message, code) { super(message); this.status = status; this.code = code; }
 }
@@ -15,24 +18,12 @@ const refunding = (s) => !!s.refund_requested_at && s.status !== 'refunded';
 export const isOpen = (s) => OPEN.has(s.status);
 
 // ---------- datas (o Asaas usa o dia de Brasília, sem hora) ----------
-export const brDate = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d);
 export function addMonth(ymd) {
   const [y, m, d] = ymd.split('-').map(Number);
   const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); // último dia do mês seguinte
   return new Date(Date.UTC(y, m, Math.min(d, last))).toISOString().slice(0, 10);
 }
 const endOfDay = (ymd) => new Date(`${ymd}T23:59:59-03:00`);
-
-export function validCpf(value) {
-  const c = String(value || '').replace(/\D/g, '');
-  if (c.length !== 11 || /^(\d)\1+$/.test(c)) return null;
-  for (const n of [9, 10]) {
-    let sum = 0;
-    for (let i = 0; i < n; i++) sum += Number(c[i]) * (n + 1 - i);
-    if (((sum * 10) % 11) % 10 !== Number(c[n])) return null;
-  }
-  return c;
-}
 
 // ---------- situação da assinatura a partir das cobranças ----------
 export function deriveState(sub, payments) {

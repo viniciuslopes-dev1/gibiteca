@@ -24,7 +24,7 @@ create policy "comics: catalogo le" on comics for select to authenticated using 
 create policy "comics bucket: catalogo le" on storage.objects for select to authenticated using (bucket_id = 'comics');
 
 \ir ../migrations/20261226181000_mensalidade.sql
-\ir ../migrations/20261230040000_pagamento_unico.sql
+\ir ../migrations/20261230035531_pagamento_unico.sql
 
 insert into auth.users values ('00000000-0000-0000-0000-00000000000a'), ('00000000-0000-0000-0000-00000000000b'), ('00000000-0000-0000-0000-00000000000d'), ('00000000-0000-0000-0000-00000000000e');
 insert into admins values ('00000000-0000-0000-0000-00000000000d');

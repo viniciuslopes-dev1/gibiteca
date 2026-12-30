@@ -13,7 +13,7 @@ A janela abre 5 segundos depois da estante, de novo 1 minuto depois de fechada, 
 
 | Peça | Onde |
 |---|---|
-| Tabela, `my_pass()`, vitrine e bloqueio | `supabase/migrations/20261230040000_pagamento_unico.sql` |
+| Tabela, `my_pass()`, vitrine e bloqueio | `supabase/migrations/20261230035531_pagamento_unico.sql` |
 | Regras | `supabase/functions/_shared/passe.js` |
 | Ações do cliente | função `passe` |
 | Avisos do Asaas | função `asaas-webhook` (publicar com `verify_jwt = false`) |
@@ -28,7 +28,7 @@ O catálogo vendido só mostra HQ com direito de distribuição marcado na admin
 
 O Supabase é o mesmo da cópia pessoal: a migração e as funções `r2` e `conta` também atendem quem usa a cópia. Depois de publicar, abra uma HQ na cópia. Os arquivos ficam em buckets separados (`R2_*` e `R2_APP_*`).
 
-1. Migração `20261230040000_pagamento_unico.sql`.
+1. Migração `20261230035531_pagamento_unico.sql`.
 2. Funções `passe` (`verify_jwt = true`), `asaas-webhook`, `r2`, `conta` e `assinatura`.
 3. O app à venda, num endereço próprio, com esse endereço em `APP_ORIGINS` e no CORS do R2.
 
