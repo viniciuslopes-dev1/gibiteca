@@ -1,6 +1,6 @@
 # Pagamento único
 
-Só no app à venda (`VITE_APP=venda`). Nasce **desligado** (`billing_settings.mode = 'off'`): sem janela e sem bloqueio. A cobrança passa pelo Asaas, por Pix ou cartão.
+Só no app à venda, que é o build normal deste repositório. Nasce **desligado** (`billing_settings.mode = 'off'`): sem janela e sem bloqueio. A cobrança passa pelo Asaas, por Pix ou cartão.
 
 | Quem | Vê | Lê e envia |
 |---|---|---|
@@ -25,6 +25,8 @@ A janela abre 5 segundos depois da estante, de novo 1 minuto depois de fechada, 
 O catálogo vendido só mostra HQ com direito de distribuição marcado na administração (com contrato, domínio público ou obra própria). As `sem_licenca` não aparecem na vitrine, não abrem e não têm link de download, mesmo para quem pagou.
 
 ## Publicar, nesta ordem
+
+O Supabase é o mesmo da cópia pessoal: a migração e as funções `r2` e `conta` também atendem quem usa a cópia. Depois de publicar, abra uma HQ na cópia. Os arquivos ficam em buckets separados (`R2_*` e `R2_APP_*`).
 
 1. Migração `20261230040000_pagamento_unico.sql`.
 2. Funções `passe` (`verify_jwt = true`), `asaas-webhook`, `r2`, `conta` e `assinatura`.

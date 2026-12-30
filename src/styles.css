@@ -328,38 +328,6 @@ img { display: block; }
 .install-sheet > .btn.primary { height: 50px; margin-top: 18px; }
 
 /* tela de pagamento */
-.paywall { position: relative; max-height: 94dvh; }
-.paywall h2 { margin: 14px 0 0; font-family: var(--display); font-weight: 400; font-size: 22px; line-height: 1.12; text-wrap: balance; }
-.paywall p { margin: 0; }
-.paywall-close + h2 { padding-right: 44px; }
-.paywall-close { position: absolute; right: 12px; top: 12px; z-index: 2; }
-.fan { display: flex; justify-content: center; height: 116px; padding-top: 10px; }
-.fan:empty { display: none; }
-.fan .cover { width: 68px; height: 100px; margin: 0 -7px; border-radius: 6px; overflow: hidden; box-shadow: 4px 4px 0 var(--ink); }
-.fan .cover:nth-child(1) { transform: rotate(-9deg) translateY(6px); }
-.fan .cover:nth-child(2) { z-index: 1; transform: translateY(-4px) scale(1.06); }
-.fan .cover:nth-child(3) { transform: rotate(9deg) translateY(6px); }
-.fan img { width: 100%; height: 100%; object-fit: cover; }
-.paywall-price { display: flex; align-items: center; gap: 12px; margin: 10px 0 0 !important; }
-.paywall-price b { font-family: var(--display); font-weight: 400; font-size: 36px; line-height: 1; color: var(--accent); white-space: nowrap; }
-.paywall-price span { font-size: 14px; line-height: 1.3; color: var(--muted); }
-.paywall-test { margin-top: 8px !important; font-size: 14px; font-weight: 600; color: var(--ok); }
-.paywall .seg { margin: 12px 0 0; }
-.paywall .seg button { height: 44px; }
-.paywall label { display: block; margin-top: 10px; font-size: 14px; color: var(--muted); }
-.paywall label .field { margin-top: 5px; }
-.paywall .btn.block { height: 50px; margin-top: 8px; text-decoration: none; }
-.paywall-link { min-height: 44px; padding: 0; font-size: 14px; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-.paywall .err { margin-top: 12px; }
-.bill { margin-top: 16px; }
-.bill .field { margin-top: 12px; font-size: 16px; text-overflow: ellipsis; }
-.bill-qr { display: block; width: 170px; height: 170px; margin: 0 auto 10px; padding: 10px; border-radius: 12px; background: #fff; image-rendering: pixelated; }
-.bill-wait { display: flex; align-items: center; gap: 10px; margin-top: 16px !important; font-size: 14px; color: var(--muted); }
-.bill-wait .spinner { flex: none; width: 18px; height: 18px; border-width: 2px; }
-.bill-more { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; margin-top: 6px; }
-.paywall-done { text-align: center; padding: 18px 0 6px; }
-.paywall-done h2 { margin: 14px 0 6px; }
-.paywall-ok { display: inline-grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); box-shadow: 4px 4px 0 var(--ink); }
 
 /* detalhes da HQ */
 html:has(.sheet-backdrop) { overflow: hidden; }
@@ -587,7 +555,4 @@ button.dl-row:active { background: var(--line); }
 .dl-bar small { -webkit-line-clamp: 2; }
 .library:has(.dl-bar) { padding-bottom: calc(190px + var(--safe-b)); }
 @media (min-width: 900px) { .dl-bar { bottom: 16px; } .library:has(.dl-bar) { padding-bottom: 120px; } }
-.paywall .paywall-check { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); }
-.paywall-check input { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
-.paywall .resumo { margin: 14px 0 0; font-size: 14px; line-height: 1.5; }
-.paywall .resumo h3 { margin: 0 0 4px; font-size: 15px; }
+.test-note { font-weight: 600; color: var(--ok); }

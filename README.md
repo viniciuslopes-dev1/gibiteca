@@ -1,8 +1,8 @@
 # HQverso 📚
 
-Este é o repositório da cópia pessoal do HQverso. O código veio do repositório `gibiteca` em 29/12/2026 e daqui em diante segue separado: nada mais é copiado de lá sozinho.
+Este é o repositório do app à venda. Em 30/12/2026 ele recebeu o código da cópia pessoal (`Hqversocopia`), que segue separada: nada é copiado de um para o outro sozinho.
 
-O app antes se chamava Gibiteca. O bucket do R2, o projeto no Supabase e o nome do pacote mantêm o nome antigo de propósito. As chaves guardadas no aparelho são `hqcopia.*`: trocá-las deslogaria o usuário e apagaria o que está salvo offline.
+O app antes se chamava Gibiteca. O projeto no Supabase, o nome do pacote e as chaves guardadas no aparelho (`gibiteca.*`) mantêm o nome antigo de propósito: trocá-las deslogaria o usuário e apagaria o que está salvo offline.
 
 Leitor de HQs em PWA para instalar no iPhone, com estante e progresso salvos no Supabase.
 
@@ -48,8 +48,8 @@ A URL e a chave publicável do projeto Supabase já estão em `src/lib/supabase.
 
 O app é estático (`npm run build` gera `dist/`):
 
-- **GitHub Pages:** o workflow `.github/workflows/pages.yml` testa, compila e publica este repositório em https://viniciuslopes-dev1.github.io/Hqversocopia/ a cada push na `main`.
-- **Vercel:** https://hqverso.vercel.app é montado a partir da `main` deste repositório, com `VITE_APP=copia` em Settings → Environment Variables. Um push na `main` publica nos dois lugares.
+- **App à venda:** ainda sem endereço. A ordem para publicar está em [`docs/pagamento.md`](docs/pagamento.md).
+- **GitHub Pages:** o workflow publica só a pasta `desvio/`, que manda quem usa o endereço antigo para https://hqverso.vercel.app, a cópia pessoal.
 
 No Supabase, em Authentication → URL Configuration, coloque a URL publicada em **Site URL** para o link de confirmação de e-mail voltar para o app.
 
@@ -116,7 +116,7 @@ Em Configurações → Abrir administração, só para quem está em `admins`. Q
 
 ### App à venda e cópia pessoal
 
-O mesmo Supabase serve dois apps. O build deste repositório gera a cópia de uso pessoal; com `VITE_APP=venda`, sai o app à venda, que está parado (`src/lib/appId.js`). A coluna `app` (`venda` ou `copia`) em `comics`, `uploads` e `accounts` diz de quem é cada coisa, e o servidor separa: cliente não vê HQ da cópia, conta da cópia não vê o catálogo de venda. Administradores entram nos dois. Mudança no banco ou nas funções vale para os dois.
+O mesmo Supabase serve dois apps. O build deste repositório gera o app à venda; `VITE_APP=copia` geraria a cópia pessoal, que é publicada do outro repositório (`src/lib/appId.js`). A coluna `app` (`venda` ou `copia`) em `comics`, `uploads` e `accounts` diz de quem é cada coisa, e o servidor separa: cliente não vê HQ da cópia, conta da cópia não vê o catálogo de venda. Administradores entram nos dois. Mudança no banco ou nas funções vale para os dois.
 
 Na cópia, só o administrador envia HQ; as outras contas só leem.
 

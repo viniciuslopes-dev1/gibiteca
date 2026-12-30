@@ -116,7 +116,7 @@ export default function App() {
   // chegou na HQ por um link direto
   const reading = readId(route);
   const barred = !!reading && pass.locked && isBarred(reading);
-  useEffect(() => { if (barred) { goShelf(); openPaywall(); } }, [barred]);
+  useEffect(() => { if (barred) { goShelf(); openPaywall(reading); } }, [barred]);
 
   // textos legais abrem com ou sem conta; a cópia pessoal não tem
   if (!IS_COPY && isLegalRoute(route)) return <LegalPage route={route} />;

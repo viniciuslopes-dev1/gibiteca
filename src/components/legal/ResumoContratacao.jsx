@@ -5,13 +5,10 @@ import './legal.css';
 // `preco` já formatado, por exemplo "R$ 24,90".
 export default function ResumoContratacao({ preco, arrependimento = 7 }) {
   return (
-    <section className="legal resumo">
+    <section className="resumo">
       <h3>Resumo da compra</h3>
-      <ul>
-        <li><strong>{preco}, uma vez só.</strong> Sem mensalidade, sem renovação.</li>
-        <li>Libera nesta conta a leitura do catálogo e o envio das suas HQs. O catálogo muda e pode ter poucas HQs ou nenhuma.</li>
-        <li>Você tem {arrependimento} dias, a partir do pagamento, para se arrepender e receber 100% de volta, mesmo que já tenha usado.</li>
-      </ul>
+      <p>{preco}, uma vez só, sem renovação. O pagamento libera nesta conta a leitura do catálogo e o envio das suas HQs. O catálogo muda e pode ter poucas HQs ou nenhuma.</p>
+      <p>Você tem {arrependimento} dias, a partir do pagamento, para se arrepender e receber 100% de volta, mesmo que já tenha usado.</p>
       <p><Texto>{'Fornecedor: {{nome}}, {{documento}}. {{endereco}}. Contato: {{email}}. Pagamento processado por {{pagamento}}.'}</Texto></p>
       <p>Leia os <a href="#/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="#/privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</p>
     </section>

@@ -71,7 +71,7 @@ export default function Reader({ comicId }) {
         setBook(opened);
         if (row.page_count !== opened.pageCount) updateComic(row.id, { page_count: opened.pageCount }).catch(() => {});
       } catch (e) {
-        if (alive && e.code === 'sem_passe') { openPaywall(); goShelf(); return; } // o servidor barrou: ainda não pagou
+        if (alive && e.code === 'sem_passe') { openPaywall(comicId); goShelf(); return; } // o servidor barrou: ainda não pagou
         if (alive) setError(e.message || String(e));
       }
     })();

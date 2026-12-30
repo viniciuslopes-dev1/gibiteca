@@ -9,7 +9,7 @@ import { isMine } from './passRules.js';
 import { withTimeout } from './online.js';
 
 const KEY = NS + '.passe', MINE = NS + '.minhas';
-const FREE = { uid: undefined, ready: false, mode: 'off', locked: false, price: null, refundDays: 7, pending: null, purchase: null, open: false };
+const FREE = { uid: undefined, ready: false, mode: 'off', locked: false, price: null, refundDays: 7, pending: null, purchase: null, open: false, want: null, method: null };
 let state = FREE;
 const subs = new Set();
 const set = (patch) => { state = { ...state, ...patch }; subs.forEach((f) => f()); };
@@ -18,7 +18,7 @@ export const usePass = () => useSyncExternalStore(subscribe, () => state);
 
 const read = (key) => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
 const write = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* sem espaço ou bloqueado */ } };
-let wanted = false; // pediu para pagar antes de ter conta: a janela volta depois de entrar
+let wanted = null; // pediu para pagar antes de ter conta: { want, method }, e a tela volta depois de entrar
 let mine = new Set(read(MINE) || []); // HQs que a própria pessoa enviou: abrem sempre
 
 // uid nulo = visitante. Sem resposta do servidor, vale a última situação guardada desta conta.
@@ -33,7 +33,7 @@ export async function loadPass(uid) {
     if (state.uid !== uid) return; // a conta mudou no meio
     if (error) throw error;
     set({ mode: data.mode, locked: data.locked === true, price: data.price_cents, refundDays: data.refund_days, pending: data.pending, purchase: data.purchase });
-    if (uid) { write(KEY, { uid, mode: data.mode, locked: data.locked === true, price: data.price_cents }); if (wanted && data.locked) set({ open: true }); wanted = false; }
+    if (uid) { write(KEY, { uid, mode: data.mode, locked: data.locked === true, price: data.price_cents }); if (wanted && data.locked) set({ open: true, ...wanted }); wanted = null; }
   } catch (e) { console.warn('my_pass', e?.message); } finally { if (state.uid === uid) set({ ready: true }); }
 }
 
@@ -43,14 +43,15 @@ export function rememberMine(comics, uid) {
   write(MINE, [...mine]);
 }
 
-export const openPaywall = () => set({ open: true });
+// want: a HQ que a pessoa tentou abrir. A tela mostra a capa dela e, depois de pago, abre a leitura.
+export const openPaywall = (want = null) => set({ open: true, want, method: null });
 export const closePaywall = () => set({ open: false });
-export const payAfterLogin = () => { wanted = true; closePaywall(); };
+export const payAfterLogin = (method) => { wanted = { want: state.want, method }; closePaywall(); };
 export const isBarred = (...ids) => state.locked && !(ids.length && ids.every((id) => mine.has(id)));
 // Barra a ação e mostra a janela se a conta ainda não foi liberada
 export function mustPay(...ids) {
   const barred = isBarred(...ids);
-  if (barred) openPaywall();
+  if (barred) openPaywall(ids.length === 1 ? ids[0] : null);
   return barred;
 }
 

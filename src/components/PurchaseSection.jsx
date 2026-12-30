@@ -25,7 +25,7 @@ export default function PurchaseSection({ uid }) {
   return (
     <section className="card-box">
       <h3>Pagamento</h3>
-      {mode === 'test' && <p className="paywall-test">Modo de teste: nenhum dinheiro é cobrado.</p>}
+      {mode === 'test' && <p className="test-note">Modo de teste: nenhum dinheiro é cobrado.</p>}
       {asked ? <p>Devolução de {money(p.price_cents)} em andamento.</p>
         : p?.status === 'paid' ? <p>{money(p.price_cents)} no {p.method === 'PIX' ? 'Pix' : 'cartão'}, pago em {day(p.paid_at)}. Pagamento único, sem renovação.</p>
           : p?.status === 'refunded' ? <p>Pagamento de {money(p.price_cents)} devolvido.</p>
@@ -33,7 +33,7 @@ export default function PurchaseSection({ uid }) {
       {locked && !asked && (
         <>
           <p className="muted">{price ? `${money(price)} uma vez só, sem mensalidade.` : 'Pagamento único, sem mensalidade.'}</p>
-          <button className="btn primary block" onClick={openPaywall}>Liberar o app</button>
+          <button className="btn primary block" onClick={() => openPaywall()}>Liberar o app</button>
         </>
       )}
       {canRefund && (
