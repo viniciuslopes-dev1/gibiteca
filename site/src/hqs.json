@@ -1,0 +1,14 @@
+[
+ {"id": "xmen", "capa": "040_X_Men", "titulo": "X-Men '92"},
+ {"id": "vingadores", "capa": "av0", "titulo": "Vingadores"},
+ {"id": "surfista", "capa": "Surfista_Prateado_014", "titulo": "Surfista Prateado"},
+ {"id": "logan", "capa": "xm0", "titulo": "O Velho Logan"},
+ {"id": "thors", "capa": "069_Thors", "titulo": "Thors"},
+ {"id": "universo", "capa": "031_Universo", "titulo": "Universo-Aranha"},
+ {"id": "guerras", "capa": "Capitulo_02", "titulo": "Guerras Secretas"},
+ {"id": "magneto", "capa": "014_Magneto", "titulo": "Magneto"},
+ {"id": "vforce", "capa": "029_V", "titulo": "V-Force"},
+ {"id": "seda", "capa": "021_Seda", "titulo": "Seda"},
+ {"id": "aranha", "capa": "sp3", "titulo": "Homem-Aranha"},
+ {"id": "hulk", "capa": "030_Planeta", "titulo": "Planeta Hulk"}
+]

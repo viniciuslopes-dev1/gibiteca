@@ -1,0 +1,41 @@
+{
+ "w": 1440,
+ "h": 2214,
+ "baloes": [
+  {
+   "x": 999,
+   "y": 132,
+   "w": 288,
+   "h": 172,
+   "fala": "O clã Wolverine foi derrotado!"
+  },
+  {
+   "x": 1175,
+   "y": 287,
+   "w": 212,
+   "h": 143,
+   "fala": "Que aqueles que morrem, morram bem!"
+  },
+  {
+   "x": 1149,
+   "y": 636,
+   "w": 256,
+   "h": 151,
+   "fala": "Saúdem os novos campeões..."
+  },
+  {
+   "x": 1135,
+   "y": 918,
+   "w": 250,
+   "h": 143,
+   "fala": "...O capitão e o demônio!"
+  },
+  {
+   "x": 1033,
+   "y": 1608,
+   "w": 303,
+   "h": 282,
+   "fala": "Toda glória ao deus Destino!"
+  }
+ ]
+}

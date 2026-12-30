@@ -34,6 +34,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,mjs,css,html,png,svg,wasm,woff2}'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: 'index.html',
+        navigateFallbackDenylist: [/\/conheca(\/|$)/], // a landing page (site/) não é o app
         // IA dos balões: WebAssembly do onnxruntime (15 MB), detector (2,4 MB) e nitidez (1,2 MB)
         // baixam só quando o modo balão é usado e depois ficam no cache (offline)
         globIgnores: ['**/ort-wasm*.wasm', '**/*.onnx', '**/*.bin'],

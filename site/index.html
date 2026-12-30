@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HQverso: suas HQs em um só lugar</title>
+<meta name="description" content="O leitor feito pra quem é viciado em HQ. Toque no balão e ele vem até você. No celular, no tablet e no PC.">
+<meta name="theme-color" content="#140e28">
+<meta property="og:title" content="HQverso: suas HQs em um só lugar">
+<meta property="og:description" content="Feito pra quem é viciado em HQ. Entre na lista e leia primeiro.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:image" content="%VITE_ENDERECO%compartilhar.jpg">
+<link rel="icon" type="image/png" href="./icone.png">
+<link rel="apple-touch-icon" href="./icone.png">
+<script type="module" src="/src/principal.js"></script>
+</head>
+<body>
+<a class="pular" href="#lista">Ir para a lista de espera</a>
+<div class="topo">
+  <a class="marca" href="#inicio"><img src="./src/logo-claro.svg" alt="HQverso" width="150" height="39"></a>
+  <a class="entrar" href="#lista">Quero entrar</a>
+</div>
+
+<header class="abre" id="inicio">
+  <img class="mural" src="./src/arte/mural.webp" alt="" width="1400" height="1384">
+  <div class="chamada">
+    <h1>Suas HQs em um só lugar</h1>
+    <p>Feito pra quem é viciado em HQ. No celular, no tablet e no PC.</p>
+    <a class="balao" href="#lista">Quero entrar</a>
+  </div>
+  <div class="gibi" id="gibi">
+    <img class="reserva" src="./src/arte/capa.webp" alt="Capa de Planeta Hulk número 1" width="900" height="1384" fetchpriority="high">
+    <canvas aria-hidden="true"></canvas>
+    <div class="folhear">
+      <button type="button" data-gibi="voltar" aria-label="Página anterior" aria-disabled="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
+      <span id="dica" aria-live="polite">Puxe a capa</span>
+      <button type="button" data-gibi="avancar" aria-label="Próxima página"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="toque">
+  <div class="texto">
+    <h2>Toque e o balão vem até você</h2>
+    <p>Letra de HQ some na tela do celular. No HQverso, cada toque traz o próximo balão pra perto, na ordem da história.</p>
+    <div class="controles">
+      <button type="button" class="balao" id="proximo">Próximo balão</button>
+      <button type="button" class="simples" id="recomecar" hidden>Ler de novo</button>
+    </div>
+  </div>
+  <div class="celular">
+    <div class="pagina" id="pagina">
+      <img src="./src/arte/pagina.webp" alt="Página de Planeta Hulk: o Capitão América grita na arena com um tiranossauro vermelho atrás dele" width="1200" height="1845" loading="lazy">
+      <div class="veu"></div>
+    </div>
+  </div>
+  <p class="so-leitor" id="lido" aria-live="polite"></p>
+</section>
+
+<section class="estante">
+  <div class="texto">
+    <h2>Escolha a próxima</h2>
+    <p>Arraste pra passar as HQs. Toque pra puxar uma da caixa.</p>
+  </div>
+  <div class="caixa" id="caixa">
+    <canvas aria-hidden="true"></canvas>
+    <div class="etiqueta">
+      <button type="button" data-caixa="voltar" aria-label="HQ anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
+      <button type="button" class="nome" data-caixa="puxar" aria-pressed="false">X-Men '92</button>
+      <button type="button" data-caixa="avancar" aria-label="Próxima HQ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+    </div>
+  </div>
+</section>
+
+<section class="saga">
+  <div class="texto">
+    <h2>A saga inteira, fase por fase</h2>
+    <p>Você vê o que já leu, o que falta e qual vem depois. Um toque e continua.</p>
+  </div>
+  <div class="celular corte"><img src="./src/arte/app-saga.webp" alt="Tela do HQverso com a coleção Guerras Secretas dividida em fases: 165 HQs lidas, 161 faltando" width="640" height="1385" loading="lazy"></div>
+</section>
+
+<section class="telas">
+  <div class="texto">
+    <h2>Parou no ônibus, continua no sofá</h2>
+    <p>O HQverso guarda a página em que você parou. Abriu em outro aparelho, a história está lá te esperando.</p>
+  </div>
+  <div class="aparelhos">
+    <img class="pc" src="./src/arte/app-pc.webp" alt="Estante do HQverso no computador, com Planeta Hulk na página 11" width="1800" height="1125" loading="lazy">
+    <img class="cel" src="./src/arte/app-cel.webp" alt="A mesma estante no celular, na mesma página" width="640" height="1385" loading="lazy">
+  </div>
+</section>
+
+<section class="lista" id="lista">
+  <div class="cupom" id="cupom">
+    <h2>Entre antes de todo mundo</h2>
+    <p>A gente está abrindo aos poucos. Deixe seu e-mail e receba o convite primeiro.</p>
+    <form id="formulario" novalidate>
+      <label for="email">Seu e-mail</label>
+      <input id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254" required aria-describedby="privacidade aviso">
+      <p id="privacidade">Usamos seu e-mail só para avisar quando o acesso abrir. Você pode sair da lista quando quiser. <a href="../#/privacidade">Política de Privacidade</a>.</p>
+      <button class="balao" type="submit">Quero entrar</button>
+      <p id="aviso" role="status" tabindex="-1"></p>
+    </form>
+    <div class="carimbo" id="carimbo" aria-hidden="true">Na lista</div>
+  </div>
+  <div class="perguntas">
+    <h2>Antes que você pergunte</h2>
+    <details><summary>Já vem com HQ?</summary><p>Não. O HQverso é o leitor: você coloca as HQs que já tem em arquivo e lê tudo num lugar só. As que aparecem aqui são da nossa estante.</p></details>
+    <details><summary>Preciso baixar na loja?</summary><p>Não. Você abre pelo navegador e coloca o ícone na tela do celular, igual a um app.</p></details>
+    <details><summary>Funciona sem internet?</summary><p>Funciona. A HQ que você já abriu fica guardada no aparelho.</p></details>
+    <details><summary>Quanto vai custar?</summary><p>Ainda não fechamos o preço. Quem está na lista fica sabendo primeiro.</p></details>
+  </div>
+</section>
+</main>
+
+<footer>
+  <img src="./src/logo-claro.svg" alt="HQverso" width="150" height="39" loading="lazy">
+  <a href="https://www.instagram.com/hqversooficial/">@hqversooficial</a>
+  <nav aria-label="Informações legais">
+    <a href="../#/privacidade">Privacidade</a>
+    <a href="../#/termos">Termos de uso</a>
+    <a href="../#/direitos-autorais">Direitos autorais</a>
+  </nav>
+</footer>
+</body>
+</html>
