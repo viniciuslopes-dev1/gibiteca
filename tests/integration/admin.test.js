@@ -273,3 +273,63 @@ test('tirar do catálogo: some das outras contas, fica com quem enviou e nada é
   assert.equal(ok(await D.c.rpc('admin_log_page'))[0].action, 'catalogo_editar');
   ok(await D.c.from('comics').update({ in_catalog: true }).eq('id', hq.id).select('id'));
 });
+
+test('cópia: criar conta, senha nova e resumo de leitura', async () => {
+  const amiga = `copia-${run}@teste.local`, pw2 = 'outra-senha-bem-longa-7';
+  const make = (u, over = {}) => fn(u.c, 'admin', { action: 'criar_conta_copia', email: amiga, password: PW, ...over });
+  const reset = (u, userId, password = pw2) => fn(u.c, 'admin', { action: 'nova_senha', userId, password });
+  assert.equal((await make(B)).code, 'negado');
+  assert.equal((await reset(B, LEITORA)).code, 'negado');
+  for (const [f, args] of [['admin_reading', { p_app: 'copia' }], ['admin_allow_copy', { p_email: amiga }], ['admin_check_copy_account', { p_user: LEITORA }], ['admin_end_sessions', { p_user: LEITORA }], ['admin_start_deletion', { p_user: LEITORA }], ['admin_cancel_invite', { p_email: 'x@teste.local' }]]) {
+    denied(await B.c.rpc(f, args), f); denied(await client().rpc(f, args), f);
+  }
+  const r = await make(D);
+  assert.equal(r.status, 200, JSON.stringify(r));
+  assert.equal(ok(await service.from('accounts').select('app').eq('user_id', r.user_id).single()).app, 'copia');
+  assert.equal(ok(await service.from('library_members').select('owner_id').eq('member_email', amiga)).length, 1);
+  assert.equal((await make(D)).status, 409);
+
+  const L = await login(amiga, PW);
+  ok(await L.c.from('comic_progress').insert({ comic_id: HQ_PESSOAL, finished: true, last_read_at: new Date().toISOString() }));
+  denied(await L.c.rpc('admin_reading', { p_app: 'copia' }));
+  const read = ok(await D.c.rpc('admin_reading', { p_app: 'copia' }));
+  assert.equal(read[L.id].lidas, 1); assert.equal(read[L.id].lendo, 0);
+  assert.ok(!JSON.stringify(read).includes(HQ_PESSOAL));
+
+  assert.equal((await reset(D, L.id)).status, 200);
+  assert.ok((await client().auth.signInWithPassword({ email: amiga, password: PW })).error);
+  await login(amiga, pw2);
+  // nem a de administrador, nem a de cliente do app à venda
+  assert.equal((await reset(D, DONO)).status, 409);
+  assert.equal((await reset(D, B.id)).status, 409);
+  assert.equal((await reset(D, 'x')).status, 400);
+  const actions = ok(await D.c.rpc('admin_log_page', { p_target: L.id })).map((l) => l.action);
+  assert.deepEqual(actions, ['desconectar', 'nova_senha', 'criar_conta_copia']);
+  assert.ok((await L.c.auth.refreshSession()).error, 'a senha nova derruba quem estava dentro');
+
+  // desconectar
+  const again = await login(amiga, pw2);
+  ok(await D.c.rpc('admin_end_sessions', { p_user: L.id }));
+  assert.ok((await again.c.auth.refreshSession()).error);
+  denied(await D.c.rpc('admin_end_sessions', { p_user: DONO }));
+
+  // apagar: some a conta, o progresso e o convite; o acervo fica
+  const erase = (u, userId) => fn(u.c, 'admin', { action: 'apagar_conta', userId });
+  assert.equal((await erase(B, L.id)).code, 'negado');
+  assert.equal((await erase(D, DONO)).status, 409);
+  assert.equal((await erase(D, B.id)).status, 409);
+  const still = await login(amiga, pw2);
+  assert.equal((await erase(D, L.id)).status, 200);
+  assert.deepEqual(ok(await still.c.from('comics').select('id')), [], 'o acesso ainda aberto não lê mais nada');
+  assert.deepEqual(ok(await service.from('comic_progress').select('comic_id').eq('user_id', L.id)), []);
+  assert.deepEqual(ok(await service.from('signup_allowlist').select('email').eq('email', amiga)), []);
+  assert.equal(ok(await service.from('comics').select('id').eq('id', HQ_PESSOAL)).length, 1);
+  assert.ok((await client().auth.signInWithPassword({ email: amiga, password: pw2 })).error);
+
+  // convite
+  const convite = `convite-${run}@teste.local`;
+  ok(await D.c.rpc('admin_allow_copy', { p_email: convite }));
+  ok(await D.c.rpc('admin_cancel_invite', { p_email: convite }));
+  assert.deepEqual(ok(await service.from('library_members').select('member_email').eq('member_email', convite)), []);
+  denied(await D.c.rpc('admin_cancel_invite', { p_email: 'leitora@teste.local' }));
+});

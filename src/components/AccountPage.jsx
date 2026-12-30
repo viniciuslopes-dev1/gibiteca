@@ -5,6 +5,9 @@ import { formatBytes } from '../lib/meta.js';
 import { saveFile } from '../lib/saveFile.js';
 import { go } from '../App.jsx';
 import CodeField from './CodeField.jsx';
+import { IS_COPY } from '../lib/appId.js';
+import Paywall from './Paywall.jsx';
+import PurchaseSection from './PurchaseSection.jsx';
 import { IconBack } from './icons.jsx';
 
 export default function AccountPage({ session }) {
@@ -16,6 +19,7 @@ export default function AccountPage({ session }) {
         <h2 className="topbar-title">Minha conta</h2>
       </header>
       <div className="settings-body">
+        {!IS_COPY && <PurchaseSection uid={session.user.id} />}
         <Space />
         <EmailSection email={email} />
         <PasswordSection email={email} />
@@ -23,6 +27,7 @@ export default function AccountPage({ session }) {
         <SessionsSection />
         <DeleteSection email={email} />
       </div>
+      {!IS_COPY && <Paywall />}
     </div>
   );
 }
@@ -192,7 +197,7 @@ function DeleteSection({ email }) {
         </>
       ) : (
         <form onSubmit={submit}>
-          <p>Apaga as HQs que você enviou, as capas, o progresso de leitura, os ajustes dos balões e o login. Se houver assinatura, ela é cancelada. <b>Não dá para desfazer.</b> Fica só o que a lei manda guardar.</p>
+          <p>Apaga as HQs que você enviou, as capas, o progresso de leitura, os ajustes dos balões e o login. {IS_COPY ? '' : 'O acesso que você pagou acaba junto. '} <b>Não dá para desfazer.</b> Fica só o que a lei manda guardar.</p>
           <p className="muted small">Quer guardar algo? Baixe seus dados e salve seus arquivos antes.</p>
           <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} required /> Entendi que vou perder tudo</label>
           <Password label="Sua senha" value={password} onChange={setPassword} />

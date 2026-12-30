@@ -6,8 +6,11 @@ import { useReaderSettings } from '../lib/settings.js';
 import { formatBytes } from '../lib/meta.js';
 import { isAdmin } from '../lib/library.js';
 import { IS_COPY } from '../lib/appId.js';
+import { isInstalled } from '../lib/install.js';
 import { go } from '../App.jsx';
 import { ReaderSettingsBody } from './ReaderSettings.jsx';
+import SecaoLegal from './legal/SecaoLegal.jsx';
+import InstallSheet from './InstallSheet.jsx';
 import { IconBack } from './icons.jsx';
 
 export default function SettingsPage({ session }) {
@@ -18,7 +21,7 @@ export default function SettingsPage({ session }) {
   useEffect(refresh, []);
   const [admin, setAdmin] = useState(false);
   useEffect(() => { isAdmin().then(setAdmin).catch(() => {}); }, []);
-  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const [guide, setGuide] = useState(false);
 
   return (
     <div className="library settings-page">
@@ -27,16 +30,17 @@ export default function SettingsPage({ session }) {
         <h2 className="topbar-title">Configurações</h2>
       </header>
       <div className="settings-body">
-        {!standalone && (
+        {!isInstalled() && (
           <section className="card-box install">
-            <h3>Instalar no iPhone</h3>
-            <p className="muted">No Safari, toque em <b>Compartilhar</b> (o quadrado com a seta) e depois em <b>Adicionar à Tela de Início</b>. O HQverso abre em tela cheia, como um app.</p>
+            <h3>Baixar o app</h3>
+            <p className="muted">O HQverso ganha um ícone próprio e abre em tela cheia.</p>
+            <button className="btn block" onClick={() => setGuide(true)}>Ver como baixar</button>
           </section>
         )}
         {admin && (
           <section className="card-box">
             <h3>Administração</h3>
-            <p className="muted">{IS_COPY ? 'Quem tem conta aqui, com bloqueio de acesso.' : 'Clientes, catálogo, pedidos sobre dados e registro.'}</p>
+            <p className="muted">{IS_COPY ? 'Acervo, pessoas com acesso e registro do que mudou.' : 'Clientes, catálogo, pedidos sobre dados e registro.'}</p>
             <button className="btn block" onClick={() => go('/admin')}>Abrir administração</button>
           </section>
         )}
@@ -56,8 +60,10 @@ export default function SettingsPage({ session }) {
           <p className="muted small">E-mail, senha, espaço, seus dados e sair.</p>
           {!getConfig()?.fromEnv && <button className="btn ghost block" onClick={() => { clearConfig(); location.reload(); }}>Trocar projeto Supabase</button>}
         </section>
+        <SecaoLegal />
         <p className="muted small center">HQverso · CBZ, CBR, CB7, CBT e PDF</p>
       </div>
+      {guide && <InstallSheet onClose={() => setGuide(false)} />}
     </div>
   );
 }

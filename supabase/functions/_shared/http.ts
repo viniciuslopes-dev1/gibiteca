@@ -2,7 +2,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const ORIGINS = new Set((Deno.env.get('APP_ORIGINS') ||
-  'https://viniciuslopes-dev1.github.io,http://localhost:5173,http://localhost:4173').split(',').map((s) => s.trim()));
+  'https://hqverso.vercel.app,https://viniciuslopes-dev1.github.io,http://localhost:5173,http://localhost:4173').split(',').map((s) => s.trim()));
 
 export const admin = () => createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -49,10 +49,15 @@ export async function caller(req: Request): Promise<Caller> {
   return { id: data.user.id, email: (data.user.email || '').toLowerCase(), token, sb };
 }
 
-// Limite de tentativas: a função do banco vem da tarefa de segurança; sem ela, segue.
-export async function rateLimit(c: Caller, action: string, max: number, seconds: number) {
+// Limite de tentativas. Se o banco não conseguir contar, "strict" recusa o pedido; sem ele, segue
+// e anota o erro, para uma falha no contador não impedir a leitura.
+export async function rateLimit(c: Caller, action: string, max: number, seconds: number, strict = false) {
   const { data, error } = await c.sb.rpc('rate_limit_hit', { p_user: c.id, p_action: action, p_max: max, p_window_seconds: seconds });
-  if (error) { if (error.code !== 'PGRST202') console.error('rate_limit_hit', error); return; }
+  if (error) {
+    console.error('rate_limit_hit', error);
+    if (strict) throw new Refused('Não deu para concluir agora. Tente de novo em instantes.', 503, 'indisponivel');
+    return;
+  }
   if (data !== true) throw new Refused('Muitas tentativas. Espere um pouco e tente de novo.', 429, 'muitas_tentativas');
 }
 
@@ -60,7 +65,7 @@ export async function rateLimit(c: Caller, action: string, max: number, seconds:
 export const ipOf = (req: Request) =>
   req.headers.get('cf-connecting-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || null;
 
-export async function logEvent(c: Caller, event: string, req: Request) {
-  const { error } = await c.sb.rpc('log_security_event', { p_user: c.id, p_event: event, p_ip: ipOf(req), p_detail: {} });
-  if (error && error.code !== 'PGRST202') console.error('log_security_event', error);
+export async function logEvent(c: Caller, event: string, ip: string | null, detail: Record<string, unknown> = {}) {
+  const { error } = await c.sb.rpc('log_security_event', { p_user: c.id, p_event: event, p_ip: ip, p_detail: detail });
+  if (error) console.error('log_security_event', error);
 }

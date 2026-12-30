@@ -6,6 +6,7 @@ import { cachedIds, clearFileCache, getMisc, onClear, onFileSaved, setMisc, stor
 import { warmBalloons } from './bubbles.js';
 import { formatBytes } from './meta.js';
 import { isOnline } from './online.js';
+import { mustPay } from './pass.js';
 
 // ---------- o que já está no aparelho ----------
 let saved = new Set();
@@ -51,6 +52,7 @@ async function keepAwake() {
 queue.subscribe(keepAwake);
 
 export async function downloadAll(comics) {
+  if (mustPay(...comics.map((c) => c.id))) return;
   const missing = comics.filter((c) => !saved.has(c.id));
   if (!missing.length) return;
   const need = missing.reduce((n, c) => n + (c.file_size || 0), 0);

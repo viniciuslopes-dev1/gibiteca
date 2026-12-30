@@ -3,9 +3,10 @@ import { uploadComic } from '../lib/library.js';
 import { usage } from '../lib/account.js';
 import { ACCEPT } from '../lib/formats.js';
 import { formatBytes } from '../lib/meta.js';
+import Sheet from './Sheet.jsx';
 import { IconClose, IconPlus, IconCheck } from './icons.jsx';
 
-export default function UploadSheet({ onClose, onUploaded, extra }) {
+export default function UploadSheet({ onClose, onUploaded, extra, place }) {
   const input = useRef(null);
   const [items, setItems] = useState([]);
   const [running, setRunning] = useState(false);
@@ -32,13 +33,12 @@ export default function UploadSheet({ onClose, onUploaded, extra }) {
   }
 
   return (
-    <div className="sheet-backdrop" onClick={() => !running && onClose()}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-handle" />
+    <Sheet onClose={onClose} label="Adicionar HQs" locked={running}>
         <div className="sheet-head">
           <h2>Adicionar HQs</h2>
           <button className="icon-btn" onClick={onClose} disabled={running} aria-label="Fechar"><IconClose /></button>
         </div>
+        {place && <p className="muted">Vão para <b>{place}</b>.</p>}
         <button className="dropzone" onClick={() => input.current.click()}>
           <IconPlus size={30} />
           <strong>Escolher arquivos</strong>
@@ -57,7 +57,6 @@ export default function UploadSheet({ onClose, onUploaded, extra }) {
           </ul>
         )}
         {space && space.quota !== null && <p className="muted small">{formatBytes(Math.max(0, space.quota - space.used))} livres de {formatBytes(space.quota)}. Cada arquivo pode ter até {formatBytes(space.max_file)}.</p>}
-      </div>
-    </div>
+    </Sheet>
   );
 }

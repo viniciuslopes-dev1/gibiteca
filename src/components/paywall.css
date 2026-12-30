@@ -1,0 +1,62 @@
+/* Tela de pagamento: a capa da HQ em cima, com o preço impresso como em revista de banca,
+   e a parte de baixo chapada no amarelo da marca, cortada na diagonal como quadro de gibi. */
+.sheet.pay {
+  --pay: var(--accent); --cut: 34px;
+  position: relative; display: flex; flex-direction: column; max-width: none; height: 100dvh; max-height: none; padding: 0;
+  border: 0; border-radius: 0; background: var(--pay); color: var(--accent-ink);
+}
+.pay > .sheet-handle { display: none; }
+.pay-art { position: relative; flex: 1 0 auto; height: 44dvh; min-height: 190px; background: var(--ink); clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), 0 100%); }
+.pay-dados .pay-art, .pay-cobranca .pay-art { flex: none; height: 104px; min-height: 0; }
+.pay-panels { position: absolute; inset: 0; display: flex; }
+.pay-panels span { position: relative; flex: 1; overflow: hidden; }
+.pay-panels img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; }
+/* três capas: calha preta inclinada entre os quadros */
+.pay-panels.n3 span { flex: none; position: absolute; inset: 0 auto 0 0; width: 40%; clip-path: polygon(0 0, 100% 0, 82% 100%, 0 100%); }
+.pay-panels.n3 span:nth-child(2) { left: 34.5%; width: 37%; clip-path: polygon(19.5% 0, 100% 0, 80.5% 100%, 0 100%); }
+.pay-panels.n3 span:nth-child(3) { left: auto; right: 0; width: 34%; clip-path: polygon(21.2% 0, 100% 0, 100% 100%, 0 100%); }
+.pay-logo { position: absolute; inset: 0; width: min(70%, 380px); max-height: 60%; margin: auto; }
+:is(.pay-dados, .pay-cobranca) .pay-logo { width: 120px; }
+.pay-tag { position: absolute; left: var(--gut); top: calc(var(--safe-t) + 14px); padding: 8px 12px 10px; background: #fff; color: var(--accent-ink); border: 3px solid var(--accent-ink); font: 400 27px/1 var(--display); }
+.pay-tag small { display: block; margin-bottom: 3px; font-size: 13px; }
+.pay-x, .pay-back { position: absolute; z-index: 2; top: calc(var(--safe-t) + 12px); border-radius: 50%; background: var(--accent-ink); color: #fff; }
+.pay-x { right: var(--gut); }
+.pay-back { left: var(--gut); }
+
+.pay-body { flex: none; width: 100%; max-width: 520px; margin: 0 auto; padding: 10px var(--gut) calc(18px + var(--safe-b)); font-size: 16px; line-height: 1.45; }
+.pay h2 { margin: 0; font: 400 clamp(23px, 7vw, 32px)/1.08 var(--display); text-wrap: balance; overflow-wrap: anywhere; }
+.pay p { margin: 10px 0 0; }
+.pay-go, .pay-alt { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 56px; margin-top: 18px; padding: 0 16px; border-radius: 4px; background: var(--accent-ink); color: #fff; font-size: 17px; font-weight: 700; text-decoration: none; }
+.pay-alt { min-height: 50px; margin-top: 10px; background: none; color: inherit; box-shadow: inset 0 0 0 2px var(--accent-ink); }
+.pay-go:active, .pay-alt:active { opacity: .8; }
+.pay-go:disabled, .pay-alt:disabled { opacity: .5; }
+.pay-link { display: block; min-height: 44px; margin-top: 4px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.pay :is(button, a, input):focus-visible { outline: 3px solid var(--violet); outline-offset: 2px; }
+.pay-foot { font-size: 14px; }
+.pay-note { font-weight: 700; }
+.pay-err { padding: 10px 12px; background: var(--accent-ink); color: #fff; }
+
+.pay label { display: block; margin-top: 16px; font-size: 14px; font-weight: 600; }
+.pay label input:not([type=checkbox]), .pay-code { display: block; width: 100%; height: 50px; margin-top: 5px; padding: 0 12px; border: 2px solid var(--accent-ink); border-radius: 4px; background: #fff; color: var(--accent-ink); font-size: 17px; color-scheme: light; }
+.pay label input::placeholder { color: #6b6455; opacity: 1; }
+.pay .pay-check { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 16px; }
+.pay-check input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--accent-ink); color-scheme: light; }
+.pay .resumo { margin-top: 20px; font-size: 14px; line-height: 1.45; }
+.pay .resumo h3 { margin: 0; font-size: 15px; }
+.pay .resumo p { margin-top: 6px; }
+.pay .resumo a { color: inherit; }
+.pay .legal-falta { background: #fff; }
+
+.pay-qr { display: block; width: min(62vw, 230px); aspect-ratio: 1; margin: 18px auto 0; padding: 12px; background: #fff; border: 3px solid var(--accent-ink); image-rendering: pixelated; }
+.pay-code { margin-top: 12px; text-overflow: ellipsis; font-size: 14px; }
+.pay-wait { font-weight: 600; }
+
+/* tela larga: capa inteira de um lado, pagamento do outro */
+@media (min-width: 800px) {
+  .sheet.pay { flex-direction: row; }
+  .sheet.pay .pay-art { flex: 1; height: auto; min-height: 0; position: sticky; top: 0; clip-path: polygon(0 0, 100% 0, calc(100% - 70px) 100%, 0 100%); }
+  .pay-body { width: 48%; max-width: none; margin: auto 0; padding: 40px clamp(32px, 6vw, 96px) 40px 24px; }
+  .pay-body > * { max-width: 440px; }
+  .pay-back { left: auto; right: calc(var(--gut) + 54px); }
+}
+@media (max-height: 640px) and (max-width: 799px) { .pay-porta .pay-art { height: 34dvh; min-height: 150px; } }

@@ -19,3 +19,15 @@ export const IconDownload = (p) => <I {...p} d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16
 export const IconRefresh = (p) => <I {...p} d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" />;
 export const IconBook = (p) => <I {...p} d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" />;
 export const IconPanels = (p) => <I {...p}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 11h18M12 11v10" /></I>;
+export const IconHome = (p) => <I {...p} d="M3 11 12 4l9 7v9h-6v-6H9v6H3z" />;
+export const IconHistory = (p) => <I {...p} d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3.5 2" />;
+export const IconPeople = (p) => <I {...p}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.5a6.5 6.5 0 0 1 3 5.5" /></I>;
+export const IconList = (p) => <I {...p} d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />;
+export const IconUp = (p) => <I {...p} d="m6 15 6-6 6 6" />;
+export const IconDown = (p) => <I {...p} d="m6 9 6 6 6-6" />;
+export const IconShare = (p) => <I {...p} d="M12 15V3m0 0L8 7m4-4 4 4M8 10H5v11h14V10h-3" />;
+export const IconMenu = (p) => <I {...p} d="M4 7h16M4 12h16M4 17h16" />;
+export const IconAddSquare = (p) => <I {...p}><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M12 8v8M8 12h8" /></I>;
+export const IconMoreVertical = (p) => <I {...p}><circle cx="12" cy="5" r="1.4" fill="currentColor" /><circle cx="12" cy="12" r="1.4" fill="currentColor" /><circle cx="12" cy="19" r="1.4" fill="currentColor" /></I>;
+export const IconInstall = (p) => <I {...p} d="M12 3v10m0 0-4-4m4 4 4-4M21 12v7H3V5h4" />;
+export const IconDock = (p) => <I {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 16h10" /></I>;

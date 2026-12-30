@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // base relativo: funciona na raiz (Vercel/Netlify) e em subpasta (GitHub Pages)
-const copy = process.env.VITE_APP === 'copia';
+const copy = process.env.VITE_APP === 'copia'; // igual a src/lib/appId.js
 const name = copy ? 'HQverso Cópia' : 'HQverso';
 
 export default defineConfig({

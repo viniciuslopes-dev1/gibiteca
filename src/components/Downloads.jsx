@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { cancelDownloads, dismissDownloads, downloadAll, removeAll, resumeDownloads, useQueue, useSaved } from '../lib/downloads.js';
+import { cancelDownloads, dismissDownloads, downloadAll, removeAll, resumeDownloads, useDownload, useQueue, useSaved } from '../lib/downloads.js';
 import { formatBytes } from '../lib/meta.js';
 import { go } from '../App.jsx';
+import Cover from './Cover.jsx';
+import Sheet from './Sheet.jsx';
 import { IconCheck, IconClose, IconDownload } from './icons.jsx';
 
 const hqs = (n) => `${n} ${n === 1 ? 'HQ' : 'HQs'}`;
@@ -54,21 +56,32 @@ export function DownloadRow({ label, name, items }) {
   );
 }
 
+// Baixar uma HQ só, em forma de ícone
+export function DownloadButton({ comic }) {
+  const saved = useSaved().has(comic.id);
+  const dl = useDownload(comic.id);
+  if (dl !== null) return <button className="icon-btn boxed dl-now" aria-label={`${dl === 'fila' ? 'Na fila para baixar' : `Baixando, ${dl}%`}. Tocar para cancelar`} onClick={() => cancelDownloads([comic.id])}>{dl === 'fila' ? 'Na fila' : dl + '%'}</button>;
+  return (
+    <button className={'icon-btn boxed' + (saved ? ' active' : '')} aria-label={saved ? 'Baixada. Tocar para tirar do aparelho' : `Baixar, ${formatBytes(comic.file_size)}`}
+      onClick={() => {
+        if (!saved) downloadAll([comic]);
+        else if (confirm('Tirar esta HQ do aparelho? Ela continua na sua estante e pode ser baixada de novo.')) removeAll([comic]);
+      }}><IconDownload /></button>
+  );
+}
+
 // Segurar numa pasta (coleção, fase ou série)
-export function FolderSheet({ folder, onClose }) {
+export function FolderSheet({ folder, covers, onClose }) {
   const { name, label, items, open } = folder;
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-handle" />
-        <div className="sheet-head">
-          <h2>{name}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Fechar"><IconClose /></button>
-        </div>
-        <div className="dl-list"><DownloadRow label={label} items={items} /></div>
-        <button className="btn block" onClick={() => { onClose(); go(open); }}>Abrir</button>
+    <Sheet onClose={onClose} label={name}>
+      <div className="comic-top folder-top">
+        <div className="comic-cover"><Cover src={covers[items[0]?.id]} /></div>
+        <div><h1>{name}</h1><p>{hqs(items.length)}</p></div>
       </div>
-    </div>
+      <div className="dl-list"><DownloadRow label={label} items={items} /></div>
+      <button className="btn primary block" onClick={() => { onClose(); go(open); }}>Abrir</button>
+    </Sheet>
   );
 }
 

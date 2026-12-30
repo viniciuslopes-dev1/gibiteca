@@ -5,6 +5,7 @@ import { openBook, makeCover, sniffFormat } from './formats.js';
 import { parseFileName } from './meta.js';
 import { getMisc, setMisc, removeMisc, setCachedFile, removeCachedFile, keepCover, onClear, clearAllCaches } from './cache.js';
 import { PROGRESS, createProgressLog } from './progressLog.js';
+import { rememberMine } from './pass.js';
 import { isOnline, offlineError, withTimeout } from './online.js';
 
 // ---------- Cloudflare R2, via Edge Function "r2" ----------
@@ -106,6 +107,12 @@ export async function localComic(id) {
 export async function listComics() {
   if (!isOnline()) throw offlineError();
   const uid = await myUserId();
+  // app à venda, visitante sem conta: só o catálogo, com as capas e sem o endereço dos arquivos
+  if (!IS_COPY && !uid) {
+    const rows = (await withTimeout(fetchAll(() => sb().rpc('vitrine')), 25_000)).map((c) => merge(c));
+    await setMisc('estante', rows);
+    return rows;
+  }
   const sent = await log.sentIds();
   const [comics, progress] = await withTimeout(Promise.all([
     fetchAll(() => sb().from('comics').select('*').eq('app', APP).order('created_at', { ascending: false }).order('id')),
@@ -114,6 +121,7 @@ export async function listComics() {
   const byId = new Map(progress.map((p) => [p.comic_id, p]));
   const rows = comics.map((c) => merge(c, byId.get(c.id)));
   if (uid !== (await myUserId())) throw new Error('A conta mudou.'); // não guarda a estante de quem saiu
+  rememberMine(rows, uid);
   await setMisc('estante', rows);
   await log.settle(sent);
   return log.overlay(rows);

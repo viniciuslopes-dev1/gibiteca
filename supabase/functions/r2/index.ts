@@ -1,6 +1,6 @@
 // Envio, leitura e exclusão dos arquivos das HQs no Cloudflare R2.
 // O navegador só recebe links temporários, sempre dentro da pasta de quem pediu.
-import { serve, caller, ipOf, rateLimit, Refused, type Caller } from '../_shared/http.ts';
+import { serve, caller, ipOf, logEvent, rateLimit, Refused, type Caller } from '../_shared/http.ts';
 import * as r2 from '../_shared/r2.ts';
 import { sweep } from '../_shared/cleanup.ts';
 
@@ -17,7 +17,7 @@ const ID = new RegExp(`^${UUID}$`);
 const REFUSALS: Record<string, [string, number]> = {
   so_leitura: ['Sua conta só lê esta estante.', 403],
   conta_encerrada: ['Esta conta está sendo encerrada.', 403],
-  sem_assinatura: ['Sua assinatura não está ativa. As HQs que você já tem continuam disponíveis. Para enviar novas, abra Configurações e veja a seção Assinatura.', 402],
+  sem_assinatura: ['Para enviar HQs, libere o app com o pagamento único.', 402],
   tamanho_invalido: ['O arquivo está vazio.', 400],
   arquivo_grande: ['O arquivo passa do tamanho máximo aceito.', 413],
   ja_enviado: ['Esta HQ já foi enviada.', 409],
@@ -34,7 +34,7 @@ const denied = () => new Refused('Acesso negado', 403, 'acesso_negado');
 
 // Chaves pedidas pelo app: cada uma tem de ser de quem pediu, de uma estante liberada para
 // quem pediu ou, se "catalog" permitir, de uma HQ do catálogo
-async function keysOf(c: Caller, v: unknown, owners: string[], catalog: boolean) {
+async function keysOf(c: Caller, v: unknown, owners: string[], catalog: boolean, licensed = false) {
   if (!Array.isArray(v) || !v.length || v.length > 50) throw new Refused('Chaves inválidas');
   const others = v.filter((k) => {
     const m = typeof k === 'string' ? k.match(KEY) : null;
@@ -43,7 +43,9 @@ async function keysOf(c: Caller, v: unknown, owners: string[], catalog: boolean)
   });
   if (others.length) {
     if (!catalog) throw denied();
-    const { data, error } = await c.sb.from('comics').select('file_path').eq('in_catalog', true).in('file_path', others);
+    let q = c.sb.from('comics').select('file_path').eq('in_catalog', true).in('file_path', others);
+    if (licensed) q = q.neq('license', 'sem_licenca'); // cliente só recebe HQ com direito de distribuição
+    const { data, error } = await q;
     if (error) throw error;
     const found = new Set(data.map((r) => r.file_path));
     if (others.some((k) => !found.has(k))) throw denied();
@@ -83,6 +85,7 @@ async function put(c: Caller, body: Record<string, unknown>) {
 // Depois do envio: só vira arquivo da estante se o tamanho no R2 for o reservado
 async function confirm(c: Caller, body: Record<string, unknown>) {
   const id = comicId(body.comicId);
+  await rateLimit(c, 'r2_confirm', 1000, 3600);
   const row = { user_id: c.id, comic_id: id };
   const { data: up, error } = await c.sb.from('uploads').select('*').match(row).maybeSingle();
   if (error) throw error;
@@ -100,7 +103,7 @@ async function confirm(c: Caller, body: Record<string, unknown>) {
   return { ok: true, size };
 }
 
-async function get(c: Caller, body: Record<string, unknown>) {
+async function get(c: Caller, body: Record<string, unknown>, ip: string | null) {
   await rateLimit(c, 'r2_get', 3000, 3600);
   const owners = [c.id];
   const acc = await c.sb.from('accounts').select('app').eq('user_id', c.id).maybeSingle();
@@ -112,19 +115,24 @@ async function get(c: Caller, body: Record<string, unknown>) {
     owners.push(...(data || []).map((m) => m.owner_id));
   }
   // o catálogo é do app à venda: conta da cópia não lê
-  const keys = await keysOf(c, body.keys, owners, !inCopy || await isAdmin(c));
+  const adm = await isAdmin(c);
+  const keys = await keysOf(c, body.keys, owners, !inCopy || adm, !adm);
+  if (!inCopy && !adm && keys.some((k) => !k.startsWith(c.id + '/'))) await refuseUnpaid(c);
   // só arquivo conferido: um envio não confirmado não serve de depósito
   const { data, error } = await c.sb.from('uploads').select('object_key, app').eq('status', 'stored').in('object_key', keys);
   if (error) throw error;
   const stored = new Map(data.map((u) => [u.object_key, u.app as r2.App]));
   if (keys.some((k) => !stored.has(k))) throw new Refused('Este arquivo não está mais na estante.', 404, 'nao_encontrado');
-  if (inCopy && !(await isAdmin(c)) && keys.some((k) => stored.get(k) !== 'copia')) throw denied();
+  if (inCopy && !adm && keys.some((k) => stored.get(k) !== 'copia')) throw denied();
+  const seen = await c.sb.rpc('note_access', { p_user: c.id, p_ip: ip });
+  if (seen.error) console.error('note_access', seen.error); // sem o registro, a leitura continua
   return { urls: await Promise.all(keys.map((k) => r2.store(stored.get(k)!).signGet(k))) };
 }
 
 // Tira a HQ da estante e apaga o arquivo e a capa. A linha em uploads fica como "released" até
 // a faxina: se algo falhar no meio, ou um envio antigo chegar depois, ela apaga de novo.
 async function del(c: Caller, body: Record<string, unknown>, ip: string | null) {
+  await rateLimit(c, 'r2_delete', 200, 3600, true);
   const adm = await isAdmin(c);
   const keys = await keysOf(c, body.keys, [c.id], adm);
   if (!adm) {
@@ -149,6 +157,8 @@ async function del(c: Caller, body: Record<string, unknown>, ip: string | null) 
       p_detail: { quantas: catalog.length, titulos: catalog.slice(0, 3).map((g) => g.title) } });
     if (error) console.error('admin_note_by', error);
   }
+  // o título fica no registro do administrador, feito pelo banco; aqui entram o IP e a quantidade
+  if (gone.length) await logEvent(c, 'hqs_apagadas', ip, { quantas: gone.length });
   if (failure) {
     if (!gone.length) throw failure;
     console.error('delete', failure);
@@ -169,6 +179,7 @@ async function release(c: Caller, key: string) {
 // caminho), nada é apagado.
 async function cancel(c: Caller, body: Record<string, unknown>) {
   const id = comicId(body.comicId);
+  await rateLimit(c, 'r2_cancel', 1000, 3600);
   const comic = await c.sb.from('comics').select('id').match({ user_id: c.id, id }).maybeSingle();
   if (comic.error) throw comic.error;
   if (comic.data) return { ok: true, kept: true };
@@ -183,6 +194,13 @@ async function refuseBlocked(c: Caller) {
   const { data, error } = await c.sb.from('accounts').select('blocked_at').eq('user_id', c.id).maybeSingle();
   if (error) throw error;
   if (data?.blocked_at) throw new Refused('Sua conta está bloqueada.', 403, 'conta_bloqueada');
+}
+
+// Catálogo é só para quem pagou. As HQs que a própria pessoa enviou abrem sempre.
+async function refuseUnpaid(c: Caller) {
+  const { data, error } = await c.sb.rpc('has_active_subscription', { uid: c.id });
+  if (error) throw error;
+  if (data !== true) throw new Refused('Libere a leitura para abrir esta HQ.', 402, 'sem_passe');
 }
 
 const actions: Record<string, (c: Caller, body: Record<string, unknown>, ip: string | null) => Promise<unknown>> = { put, confirm, cancel, get, delete: del };

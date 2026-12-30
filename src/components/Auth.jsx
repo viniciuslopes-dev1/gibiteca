@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { authMessage, confirmRecovery, confirmSignup, requestRecovery, resendSignup, signIn, signUp, signupOpen, MIN_PASSWORD } from '../lib/account.js';
 import CodeField from './CodeField.jsx';
+import { dadosDoAceite, PEDE_ACEITE } from '../lib/legal.js';
+import { AceiteCadastro } from './legal/Aceite.jsx';
+import { RodapeLegal } from './legal/SecaoLegal.jsx';
 
 // Telas de quem ainda não entrou: entrar, criar conta, confirmar o e-mail e recuperar a senha.
 // Tudo funciona por código digitado no app: no iPhone, o link do e-mail abre o Safari,
 // que não divide a sessão com o app instalado.
-export default function Auth({ notice }) {
-  const [mode, setMode] = useState('login'); // login | signup | confirm | forgot | recover
+export default function Auth({ notice, start = 'login', onBack }) {
+  const [mode, setMode] = useState(start); // login | signup | confirm | forgot | recover
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -33,7 +36,8 @@ export default function Auth({ notice }) {
           to('confirm');
         }
       } else if (mode === 'signup') {
-        await signUp(mail, password);
+        const aceite = dadosDoAceite();
+        await signUp(mail, password, aceite ? { aceite } : undefined);
         to('confirm');
       } else if (mode === 'confirm') await confirmSignup(mail, code);
       else if (mode === 'forgot') { await requestRecovery(mail); to('recover'); }
@@ -70,6 +74,7 @@ export default function Auth({ notice }) {
             {!codeStep && <input className="field" type="email" autoComplete="email" aria-label="E-mail" placeholder="E-mail" value={email} onChange={(e) => setEmail(e.target.value)} required />}
             {mode === 'login' && <input className="field" type="password" autoComplete="current-password" aria-label="Senha" placeholder="Senha" value={password} onChange={(e) => setPassword(e.target.value)} required />}
             {mode === 'signup' && <input className="field" type="password" autoComplete="new-password" aria-label="Senha" placeholder={`Senha (mínimo de ${MIN_PASSWORD} caracteres)`} minLength={MIN_PASSWORD} value={password} onChange={(e) => setPassword(e.target.value)} required />}
+            {mode === 'signup' && PEDE_ACEITE && <AceiteCadastro />}
             {codeStep && <CodeField value={code} onChange={setCode} />}
             <button className="btn primary block" disabled={busy}>
               {busy ? 'Aguarde…' : { login: 'Entrar', signup: 'Criar conta', confirm: 'Confirmar', forgot: 'Enviar código', recover: 'Continuar' }[mode]}
@@ -80,6 +85,8 @@ export default function Auth({ notice }) {
         {mode === 'login' && <button className="btn ghost block" type="button" onClick={() => to('forgot')}>Esqueci minha senha</button>}
         {codeStep && <ResendButton key={mode} onResend={() => run(async () => { await (mode === 'confirm' ? resendSignup(mail) : requestRecovery(mail)); setMsg({ ok: true, text: 'Enviamos um código novo.' }); })} />}
         {!tabs && <button className="btn ghost block" type="button" onClick={() => to('login')}>Voltar para a entrada</button>}
+        {onBack && <button className="btn ghost block" type="button" onClick={onBack}>Voltar para as HQs</button>}
+        <RodapeLegal />
       </div>
     </div>
   );

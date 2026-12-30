@@ -1,3 +1,4 @@
+import Sheet from './Sheet.jsx';
 import { IconClose } from './icons.jsx';
 import { resetReaderSettings } from '../lib/settings.js';
 import { sharpSupported } from '../lib/sharp.js';
@@ -84,15 +85,16 @@ export function ReaderSettingsBody({ settings: s, set, direction, onDirection, o
 
 export default function ReaderSettings({ onClose, ...props }) {
   return (
-    <div className="sheet-backdrop light" onClick={onClose}>
-      <div className="sheet settings-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-handle" />
-        <div className="sheet-head">
-          <h2>Ajustes de leitura</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Fechar"><IconClose /></button>
-        </div>
-        <ReaderSettingsBody {...props} />
-      </div>
-    </div>
+    <Sheet onClose={onClose} label="Ajustes de leitura" className="settings-sheet" light>
+      {(close) => (
+        <>
+          <div className="sheet-head">
+            <h2>Ajustes de leitura</h2>
+            <button className="icon-btn" onClick={close} aria-label="Fechar"><IconClose /></button>
+          </div>
+          <ReaderSettingsBody {...props} />
+        </>
+      )}
+    </Sheet>
   );
 }
