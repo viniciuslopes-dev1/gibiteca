@@ -48,8 +48,7 @@ A URL e a chave publicável do projeto Supabase já estão em `src/lib/supabase.
 
 O app é estático (`npm run build` gera `dist/`):
 
-- **App à venda:** ainda sem endereço. A ordem para publicar está em [`docs/pagamento.md`](docs/pagamento.md).
-- **GitHub Pages:** o workflow publica só a pasta `desvio/`, que manda quem usa o endereço antigo para https://hqverso.vercel.app, a cópia pessoal.
+- **App à venda:** o workflow do GitHub Pages publica em https://viniciuslopes-dev1.github.io/gibiteca/ a cada mudança na `main`. O que falta para vender está em [`docs/pagamento.md`](docs/pagamento.md).
 
 No Supabase, em Authentication → URL Configuration, coloque a URL publicada em **Site URL** para o link de confirmação de e-mail voltar para o app.
 
