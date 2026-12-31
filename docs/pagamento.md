@@ -42,7 +42,7 @@ O Supabase é o mesmo da cópia pessoal: a migração e as funções `r2` e `con
 ## Abrir a venda
 
 - Dados do fornecedor em `src/legal/empresa.js`, textos revisados e `EM_VIGOR = true`.
-- Conta do Asaas aprovada, com chave Pix cadastrada. Sem ela, o QR Code só vale até 23h59 do mesmo dia.
+- Conta do Asaas aprovada, com chave Pix cadastrada. Sem ela, o Asaas não gera o QR Code (visto na conta de teste em 30/12/2026).
 - `ASAAS_API_KEY` de produção (`$aact_prod_…`) e o webhook criado também na conta de produção.
 - Cadastro aberto (`app_config.signup_open`) e e-mail próprio. Sem isso, quem toca em "Criar conta e pagar" vê "O cadastro abre em breve".
 - `update billing_settings set mode = 'on';`

@@ -138,7 +138,7 @@ function Pay({ onClose }) {
               </form>
             )}
 
-            {step === 'cobranca' && <Bill bill={bill} value={value} busy={busy} onCheck={() => run(checkPayment)} onSimulate={() => run(simulatePayment)} />}
+            {step === 'cobranca' && <Bill bill={bill} value={value} busy={busy} onRetry={() => run(() => startPayment({ metodo: 'PIX', continuar: true }))} onCheck={() => run(checkPayment)} onSimulate={() => run(simulatePayment)} />}
 
             {step === 'pago' && (
               <div role="status">
@@ -155,16 +155,26 @@ function Pay({ onClose }) {
   );
 }
 
-function Bill({ bill, value, busy, onCheck, onSimulate }) {
+function Bill({ bill, value, busy, onRetry, onCheck, onSimulate }) {
   const [copied, setCopied] = useState(false);
   const code = useRef(null);
   const copy = async () => {
     try { await navigator.clipboard.writeText(bill.pix.payload); setCopied(true); setTimeout(() => setCopied(false), 2500); } catch { code.current?.select(); }
   };
+  // o Pix fica sempre aqui dentro: sem QR Code, a pessoa tenta de novo em vez de ir para a página do Asaas
+  if (bill.method === 'PIX' && !bill.pix) {
+    return (
+      <>
+        <h2>O QR Code não apareceu</h2>
+        <p>{bill.test ? 'A conta de teste do Asaas precisa de uma chave Pix. Cadastre uma lá e toque em Tentar de novo.' : 'O pagamento já foi criado, só falta o código. Tente de novo em instantes ou volte e pague com cartão.'}</p>
+        <button className="pay-go" disabled={busy} onClick={onRetry}>{busy ? 'Aguarde…' : 'Tentar de novo'}</button>
+      </>
+    );
+  }
   const pix = bill.method === 'PIX' && bill.pix;
   return (
     <>
-      <h2>{pix ? `Pague ${value} no app do seu banco` : bill.method === 'PIX' ? 'Seu Pix está pronto' : 'Falta o cartão'}</h2>
+      <h2>{pix ? `Pague ${value} no app do seu banco` : 'Falta o cartão'}</h2>
       {pix ? (
         <>
           <p>{bill.test ? 'Este Pix é de teste e o seu banco não paga. Toque em Simular pagamento.' : 'Copie o código e cole em Pix copia e cola. De outro aparelho, aponte a câmera para o QR Code.'}</p>
@@ -174,8 +184,8 @@ function Bill({ bill, value, busy, onCheck, onSimulate }) {
         </>
       ) : (
         <>
-          <p>{bill.method === 'PIX' ? 'O QR Code abre na página do Asaas.' : 'Você digita o cartão na página do Asaas. O HQverso não vê nem guarda o número.'}</p>
-          <a className="pay-go" href={bill.url} target="_blank" rel="noreferrer">{bill.method === 'PIX' ? 'Abrir a página do Pix' : 'Abrir a página do cartão'}</a>
+          <p>Você digita o cartão na página do Asaas. O HQverso não vê nem guarda o número.</p>
+          <a className="pay-go" href={bill.url} target="_blank" rel="noreferrer">Abrir a página do cartão</a>
         </>
       )}
       <p className="pay-wait" role="status">Esperando o pagamento. Pode deixar esta tela aberta: ela libera sozinha.</p>
